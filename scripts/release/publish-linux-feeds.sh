@@ -210,8 +210,6 @@ REPO
         arch)
             verify_input "$stem.pkg.tar.zst"
             fingerprint=$(registry_key arch)
-            pacman-key --init
-            pacman-key --populate archlinux
             pacman-key --add "$work/arch.key"
             pacman-key --lsign-key "$fingerprint"
             cat >> /etc/pacman.conf <<REPO

@@ -194,7 +194,9 @@ jobs:
                   bash scripts/release/publish-linux-feeds.sh verify "$TARGET" "$RELEASE_TAG" release-linux
                   ;;
                 arch)
-                  pacman -Syu --noconfirm --needed curl gnupg jq zstd
+                  pacman-key --init
+                  pacman-key --populate archlinux
+                  pacman -Syu --noconfirm --needed curl diffutils gnupg jq zstd
                   bash scripts/release/publish-linux-feeds.sh verify "$TARGET" "$RELEASE_TAG" release-linux
                   ;;
                 *)

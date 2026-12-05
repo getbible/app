@@ -112,6 +112,7 @@ record() {
 publish() {
     local suite pool route arch_sig rpm_fp arch_fp file
     local deb="$assets/$stem.deb" rpm="$assets/$stem.rpm" arch="$assets/$stem.pkg.tar.zst"
+    local signed="$verified/getbible-$version-build.$build-fedora44-x86_64-vdm-signed.rpm"
     for file in "$stem.deb" "$stem.rpm" "$stem.pkg.tar.zst" "$stem.tar.gz"; do verify_input "$file"; done
     [[ "$(dpkg-deb -f "$deb" Package)" == getbible && "$(dpkg-deb -f "$deb" Version)" == "$native_version" && "$(dpkg-deb -f "$deb" Architecture)" == amd64 ]]
     [[ "$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm' "$rpm")" == "$rpm_name" ]]
@@ -134,13 +135,17 @@ publish() {
     done
 
     route="rpm/$rpm_group/package/getbible/$native_version/x86_64/$rpm_name"
-    transfer "$rpm" "rpm/$rpm_group/upload?sign=true" "$route" "$verified/$stem.rpm"
-    python3 "$(dirname "${BASH_SOURCE[0]}")/compare-rpm-content.py" "$rpm" "$verified/$stem.rpm"
+    transfer "$rpm" "rpm/$rpm_group/upload?sign=true" "$route" "$signed"
+    python3 "$(dirname "${BASH_SOURCE[0]}")/compare-rpm-content.py" "$rpm" "$signed"
     mkdir "$work/rpmdb"
     rpmkeys --dbpath "$work/rpmdb" --import "$work/rpm.key"
-    rpmkeys --dbpath "$work/rpmdb" --checksig --verbose "$verified/$stem.rpm" | tee "$work/rpm-check"
+    rpmkeys --dbpath "$work/rpmdb" --checksig --verbose "$signed" | tee "$work/rpm-check"
     grep -Eq 'Signature.*: OK' "$work/rpm-check" || fail 'The served RPM lacks a verified signature.'
-    record "$verified/$stem.rpm" "$route"
+    record "$signed" "$route"
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+        printf 'rpm_url=%s/%s\nrpm_name=%s\nrpm_sha256=%s\n' \
+            "$registry" "$route" "${signed##*/}" "$(sha256sum "$signed" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+    fi
 
     route="arch/$arch_repo/x86_64/$arch_name"
     transfer "$arch" "arch/$arch_repo" "$route" "$verified/$stem.pkg.tar.zst"

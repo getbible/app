@@ -59,6 +59,10 @@ jobs:
     if: ${{ github.repository == 'getbible/app' && needs.publish.outputs.linux_feeds == 'true' }}
     runs-on: ubuntu-24.04
     environment: vdm-packages
+    outputs:
+      rpm_url: ${{ steps.feeds.outputs.rpm_url }}
+      rpm_name: ${{ steps.feeds.outputs.rpm_name }}
+      rpm_sha256: ${{ steps.feeds.outputs.rpm_sha256 }}
     permissions:
       contents: read
       attestations: write
@@ -89,6 +93,7 @@ jobs:
       - name: Install RPM inspection tools
         run: sudo apt-get update && sudo apt-get install -y rpm zstd
       - name: Publish to VDM and verify anonymous downloads
+        id: feeds
         env:
           VDM_PACKAGES_URL: ${{ vars.VDM_PACKAGES_URL }}
           VDM_PACKAGES_USER: ${{ vars.VDM_PACKAGES_USER }}
@@ -103,6 +108,48 @@ jobs:
             verified/*.pkg.tar.zst
             verified/*.tar.gz
           create-storage-record: false
+      - name: Verify GitHub provenance for every publicly served format
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for file in verified/*.{deb,rpm,pkg.tar.zst,tar.gz}; do
+            for delay in 0 5 15 30; do
+              sleep "$delay"
+              if gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-release.yml" \
+                --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners; then
+                break
+              fi
+              if [[ "$delay" == 30 ]]; then exit 1; fi
+            done
+          done
+
+  mirror-signed-rpm:
+    needs: [publish, linux-feeds]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+      RPM_URL: ${{ needs.linux-feeds.outputs.rpm_url }}
+      RPM_NAME: ${{ needs.linux-feeds.outputs.rpm_name }}
+      RPM_SHA256: ${{ needs.linux-feeds.outputs.rpm_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the attested signed RPM anonymously
+        run: |
+          set -euo pipefail
+          mkdir signed-rpm
+          cd signed-rpm
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
+            --output "$RPM_NAME" "$RPM_URL"
+      - name: Attach the signed Fedora RPM and its checksum to the release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/publish_signed_rpm.py "$RELEASE_TAG" "signed-rpm/$RPM_NAME" "$RPM_SHA256"
 
   verify-linux-feeds:
     needs: [publish, linux-feeds]

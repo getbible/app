@@ -236,6 +236,10 @@ and publishes through the `getBible` owner. Organization variables
 The `VDM_PACKAGES_TOKEN` organization secret supplies package-write access.
 Each distribution is install-tested before publication. The downstream checks
 install through the public package managers using a clean target container.
+VDM signs the Fedora RPM as it is uploaded. The publisher checks the package
+content against the original CI RPM, verifies the registry signature and
+attests the file served by VDM. GitHub Releases carries that signed RPM and
+its checksum alongside the original files listed in the CI manifest.
 Pull requests exercise packaging without accessing the production credentials.
 
 Build 8 introduces the Fedora and Arch packages. Existing GitHub releases retain

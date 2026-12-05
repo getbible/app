@@ -415,7 +415,14 @@ async function runJourney(browser, { isolated, browserName }) {
     await installedCommentary(page).waitFor();
     assert.equal(dictionaryDownloads(), dictionaryBeforeExclusion,
       'Clear downloads must preserve per-resource exclusions');
-    await page.getByRole('button', { name: 'Browse catalogue', exact: true }).click();
+    // Discovery briefly keeps the previous catalogue visible, then replaces
+    // its semantics nodes. Wait for the refreshed editor before entering text.
+    const browse = { name: 'Browse catalogue', exact: true };
+    await Promise.all([
+      page.waitForResponse('https://commentaries.getbible.net/v1/commentaries.json'),
+      page.getByRole('button', browse).click(),
+    ]);
+    await page.getByRole('button', { ...browse, disabled: false }).waitFor();
     const resourceFilter = page.getByRole('textbox', { name: 'Find a resource', exact: true });
     await resourceFilter.click();
     // Catalogue responses can update Flutter's semantics after the click.

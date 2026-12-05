@@ -31,6 +31,9 @@ jobs:
         (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      linux_feeds: ${{ steps.release.outputs.linux_feeds }}
     permissions:
       actions: read
       contents: write
@@ -45,7 +48,158 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify and publish the original CI packages without rebuilding
+        id: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id || github.event.workflow_run.id }}
         run: python scripts/release/promote.py --run-id "$SOURCE_RUN_ID"
+
+  linux-feeds:
+    needs: publish
+    if: ${{ github.repository == 'getbible/app' && needs.publish.outputs.linux_feeds == 'true' }}
+    runs-on: ubuntu-24.04
+    environment: vdm-packages
+    outputs:
+      rpm_url: ${{ steps.feeds.outputs.rpm_url }}
+      rpm_name: ${{ steps.feeds.outputs.rpm_name }}
+      rpm_sha256: ${{ steps.feeds.outputs.rpm_sha256 }}
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the published packages and verify their source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$RELEASE_TAG" --pattern '*-linux-x64*' --dir release-linux
+          source_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)"
+          cd release-linux
+          manifest=(*-linux-x64-manifest.json)
+          test "${#manifest[@]}" -eq 1
+          gh attestation verify "${manifest[0]}" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+            --source-ref refs/heads/main --source-digest "$source_sha" --deny-self-hosted-runners
+          jq -e --arg sha "$source_sha" --arg tag "$RELEASE_TAG" \
+            '.git_sha == $sha and ("v" + .release_version) == $tag and
+             .target == "linux" and .architecture == "x64"' "${manifest[0]}" >/dev/null
+          sha256sum --strict --check *-linux-x64-SHA256SUMS
+      - name: Install RPM inspection tools
+        run: sudo apt-get update && sudo apt-get install -y rpm zstd
+      - name: Publish to VDM and verify anonymous downloads
+        id: feeds
+        env:
+          VDM_PACKAGES_URL: ${{ vars.VDM_PACKAGES_URL }}
+          VDM_PACKAGES_USER: ${{ vars.VDM_PACKAGES_USER }}
+          VDM_PACKAGES_TOKEN: ${{ secrets.VDM_PACKAGES_TOKEN }}
+        run: bash scripts/release/publish-linux-feeds.sh publish "$RELEASE_TAG" release-linux verified
+      - name: Attest the publicly served packages
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            verified/*.deb
+            verified/*.rpm
+            verified/*.pkg.tar.zst
+            verified/*.tar.gz
+          create-storage-record: false
+      - name: Verify GitHub provenance for every publicly served format
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for file in verified/*.{deb,rpm,pkg.tar.zst,tar.gz}; do
+            for delay in 0 5 15 30; do
+              sleep "$delay"
+              if gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-release.yml" \
+                --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners; then
+                break
+              fi
+              if [[ "$delay" == 30 ]]; then exit 1; fi
+            done
+          done
+
+  mirror-signed-rpm:
+    needs: [publish, linux-feeds]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+      RPM_URL: ${{ needs.linux-feeds.outputs.rpm_url }}
+      RPM_NAME: ${{ needs.linux-feeds.outputs.rpm_name }}
+      RPM_SHA256: ${{ needs.linux-feeds.outputs.rpm_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the attested signed RPM anonymously
+        run: |
+          set -euo pipefail
+          mkdir signed-rpm
+          cd signed-rpm
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
+            --output "$RPM_NAME" "$RPM_URL"
+      - name: Attach the signed Fedora RPM and its checksum to the release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/publish_signed_rpm.py "$RELEASE_TAG" "signed-rpm/$RPM_NAME" "$RPM_SHA256"
+
+  verify-linux-feeds:
+    needs: [publish, linux-feeds]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: jammy, image: 'ubuntu:22.04'}
+          - {target: noble, image: 'ubuntu:24.04'}
+          - {target: resolute, image: 'ubuntu:26.04'}
+          - {target: trixie, image: 'debian:13'}
+          - {target: fedora44, image: 'fedora:44'}
+          - {target: arch, image: 'archlinux:base'}
+    env:
+      RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+      TARGET: ${{ matrix.target }}
+      IMAGE: ${{ matrix.image }}
+      VDM_PACKAGES_URL: ${{ vars.VDM_PACKAGES_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the GitHub release for comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$TARGET" in
+            fedora44|arch) pattern='*-linux-x64*' ;;
+            *) pattern='*-linux-x64.deb' ;;
+          esac
+          gh release download "$RELEASE_TAG" --pattern "$pattern" --dir release-linux
+      - name: Install through the public native feed
+        run: |
+          docker run --rm -v "$PWD:/work:ro" -w /work \
+            -e RELEASE_TAG -e TARGET -e VDM_PACKAGES_URL "$IMAGE" bash -euc '
+              case "$TARGET" in
+                fedora44)
+                  dnf -y install curl-minimal gnupg2 jq rpm python3 zstd
+                  bash scripts/release/publish-linux-feeds.sh verify "$TARGET" "$RELEASE_TAG" release-linux
+                  ;;
+                arch)
+                  pacman -Syu --noconfirm --needed curl gnupg jq zstd
+                  bash scripts/release/publish-linux-feeds.sh verify "$TARGET" "$RELEASE_TAG" release-linux
+                  ;;
+                *)
+                  export APT_SUITE="$TARGET"
+                  [[ "$RELEASE_TAG" != *-* ]] || APT_SUITE="$TARGET-preview"
+                  bash scripts/release/verify-apt-feed.sh release-linux/*.deb
+                  ;;
+              esac'

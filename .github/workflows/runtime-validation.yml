@@ -68,6 +68,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Use the Maven Central mirror for Android dependencies
+        run: install -Dm644 .github/gradle/maven-central.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central.gradle"
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ inputs.flutter-version }}

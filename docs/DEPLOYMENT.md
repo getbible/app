@@ -108,7 +108,7 @@ end-user applications, not container images or dependency registry packages.
 
 | Target | Host / architecture | Always-built test output | Optional signed output |
 |---|---|---|---|
-| Linux | Ubuntu 22.04 / x64 | `.deb`, portable `.tar.gz` | No signing key required for these files; SHA-256 checksums supplied |
+| Linux | Ubuntu 22.04 build / x64 | `.deb`, Fedora `.rpm`, Arch `.pkg.tar.zst`, portable `.tar.gz` | No signing key required for these files; SHA-256 checksums supplied |
 | Windows | Windows 2022 / x64 | Per-user setup `.exe`, portable ZIP with Microsoft CRT | Authenticode-signed executable/installer and portable ZIP |
 | macOS | macOS 15 / actual app architectures | `.app.zip`, drag-to-Applications `.dmg` | Developer ID signed, notarized and stapled APP/DMG |
 | iOS / iPadOS device | macOS / arm64 | Unsigned device `.app.zip` for build validation | App Store distribution `.ipa` |
@@ -131,8 +131,7 @@ identity; use a persistent configured release key when upgrade continuity matter
 
 Flutter itself produces the native runner and its runtime/data bundle. This
 repository's packaging layer builds Linux DEBs, Windows setup EXEs and macOS
-DMGs from those bundles. Linux output is a DEB plus a portable archive, not an
-AppImage. Installer and portable files are both retained; the latter are useful
+DMGs from those bundles. Linux CI also packages the same bundle as RPM and Arch packages. Installer and portable files are both retained; the latter are useful
 for unpacked development testing. Use [Installing test releases](INSTALLING.md)
 for download, checksum, installation, update and removal instructions.
 
@@ -227,3 +226,21 @@ tests. The current evidence is attached to the reviewed PR and its final CI run.
 Primary workflow contracts: [GitHub workflow_run events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run),
 [Actions artifact API](https://docs.github.com/en/rest/actions/artifacts) and
 [release assets API](https://docs.github.com/en/rest/releases/assets).
+
+## VDM Linux publication
+
+After the GitHub release is published, the publisher downloads its Linux assets,
+checks the Linux manifest attestation against the original Flutter CI commit,
+and publishes through the `getBible` owner. Organization variables
+`VDM_PACKAGES_URL` and `VDM_PACKAGES_USER` identify the registry and publisher.
+The `VDM_PACKAGES_TOKEN` organization secret supplies package-write access.
+Each distribution is install-tested before publication. The downstream checks
+install through the public package managers using a clean target container.
+VDM signs the Fedora RPM as it is uploaded. The publisher checks the package
+content against the original CI RPM, verifies the registry signature and
+attests the file served by VDM. GitHub Releases carries that signed RPM and
+its checksum alongside the original files listed in the CI manifest.
+Pull requests exercise packaging without accessing the production credentials.
+
+Build 8 introduces the Fedora and Arch packages. Existing GitHub releases retain
+their original inventories and the normal multi-platform promotion workflow.

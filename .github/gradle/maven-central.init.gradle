@@ -1,0 +1,26 @@
+import org.gradle.api.initialization.resolve.RepositoriesMode
+
+// The plugin portal redirects Maven Central artifacts to the same rate-limited
+// host. Apply the Google-hosted Central mirror to Flutter's included build too.
+def centralMirror = { repositories ->
+    repositories.maven {
+        name = 'GoogleCloudMavenCentral'
+        url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+    }
+}
+
+beforeSettings { settings ->
+    centralMirror(settings.pluginManagement.repositories)
+    centralMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+settingsEvaluated { settings ->
+    // Adding any plugin repository removes Gradle's implicit plugin portal.
+    def pluginRepos = settings.pluginManagement.repositories
+    if (pluginRepos.size() == 1 && pluginRepos.first().name == 'GoogleCloudMavenCentral') {
+        pluginRepos.gradlePluginPortal()
+    }
+    if (settings.dependencyResolutionManagement.repositoriesMode.get() == RepositoriesMode.PREFER_PROJECT) {
+        gradle.beforeProject { project -> centralMirror(project.repositories) }
+    }
+}

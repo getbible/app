@@ -246,6 +246,7 @@ class PackagingTests(unittest.TestCase):
         control = release.run(["dpkg-deb", "--field", package])
         self.assertIn("Version: 1.2.3-42", control)
         self.assertIn("Depends: libc6", control)
+        self.assertIn("libegl1, libegl-mesa0, libgles2, libgl1", control)
         extracted = self.root / "extracted"
         release.run(["dpkg-deb", "--extract", package, extracted])
         self.assertTrue((extracted / "opt/getbible/lib/libapp.so").exists())

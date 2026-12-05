@@ -44,7 +44,7 @@ build=$(jq -er --arg version "$version" 'select(.release_version == $version and
 [[ "$build" =~ ^[1-9][0-9]*$ ]] || fail 'Invalid build number in release manifest.'
 stem="getbible-$version-build.$build-linux-x64"
 checksums="$assets/$stem-SHA256SUMS"
-native_version="${version/-/~}-$build"
+native_version="${version/-/\~}-$build"
 arch_version="${version/-/}-$build"
 rpm_name="getbible-$native_version.x86_64.rpm"
 arch_name="getbible-$arch_version-x86_64.pkg.tar.zst"
@@ -66,11 +66,16 @@ verify_input "$stem-manifest.json"
 
 # Gitea stores independent signing keys for each owner and package type.
 registry_key() {
-    local type=$1 key="$work/$1.key" fingerprint
+    local type=$1 key="$work/$1.key" fingerprint expected
+    case "$type" in
+        rpm) expected=28276024A37DD28C8BA69279913166FA191AC110 ;;
+        arch) expected=0ACCB2CC81589105B9BB412293DAECCDA3325351 ;;
+        *) fail "Unknown registry key type: $type" ;;
+    esac
     "${public[@]}" --fail --output "$key" "$registry/$type/repository.key"
     fingerprint=$(gpg --batch --with-colons --show-keys "$key" |
         awk -F: '$1=="pub" {primary=1} $1=="fpr" && primary {print $10; primary=0}')
-    [[ "$fingerprint" =~ ^[A-F0-9]{40}$ ]] || fail "Expected one primary signing key for $type"
+    [[ "$fingerprint" == "$expected" ]] || fail "Unexpected $type signing key: $fingerprint"
     printf '%s' "$fingerprint"
 }
 
@@ -173,6 +178,8 @@ gpgkey=file://$key
 REPO
             dnf -y --refresh install --from-repo=vdm-getbible "getbible-$native_version.x86_64"
             [[ "$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' getbible)" == "$native_version.x86_64" ]]
+            # Compare package-owned files on disk with the exact tested GitHub RPM.
+            rpm --verify --noscripts --package "$assets/$stem.rpm"
             ;;
         arch)
             verify_input "$stem.pkg.tar.zst"
@@ -189,6 +196,7 @@ Server = $registry/arch/$arch_repo/\$arch
 REPO
             pacman --noconfirm -Syu "getbible-$arch_repo/getbible"
             [[ "$(pacman -Q getbible)" == "getbible $arch_version" ]]
+            cmp "$assets/$stem.pkg.tar.zst" "/var/cache/pacman/pkg/$arch_name"
             ;;
         *) usage ;;
     esac

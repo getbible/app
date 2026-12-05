@@ -295,12 +295,16 @@ class LinuxPackager(Packager):
         matches = re.findall(r"^shlibs:Depends=(.+)$", dependencies, re.M)
         if len(matches) != 1:
             raise PackagingError("dpkg-shlibdeps did not return native runtime dependencies")
+        # Flutter dlopens its EGL/GLES renderer. ELF NEEDED records omit these
+        # libraries, so dpkg-shlibdeps alone produces a package that aborts on
+        # clean Debian/Ubuntu desktops lacking a preinstalled OpenGL stack.
+        runtime_dependencies = f"{matches[0]}, libegl1, libegl-mesa0, libgles2, libgl1"
         installed_kib = sum(path.stat().st_size for path in deb.rglob("*") if path.is_file()) // 1024 + 1
         (control_dir / "control").write_text(
             f"Package: {APP}\nVersion: {metadata.release_version.replace('-', '~')}-{metadata.build_number}\n"
             f"Architecture: {'amd64' if self.arch == 'x64' else 'arm64'}\n"
             f"Maintainer: {MAINTAINER}\nSection: education\nPriority: optional\n"
-            f"Depends: {matches[0]}\nInstalled-Size: {installed_kib}\n"
+            f"Depends: {runtime_dependencies}\nInstalled-Size: {installed_kib}\n"
             "Homepage: https://getbible.net/\nDescription: getBible native Scripture reader\n"
             " Read and study Scripture with private notes and markings.\n", encoding="utf-8",
         )

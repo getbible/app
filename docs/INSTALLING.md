@@ -28,8 +28,8 @@ versioned; no Flutter SDK or compilation is needed to install them.
 | Device | Download | Installation |
 |---|---|---|
 | Debian/Ubuntu x64 | `linux-x64.deb` | Open with a package manager or use `sudo apt install ./<downloaded-file>.deb`. |
-| Fedora 44 x86_64 | `linux-x64.rpm` | Enable the GetBible feed and install `getbible` with DNF. |
-| Arch Linux x86_64 | `linux-x64.pkg.tar.zst` | Enable the GetBible feed and install `getbible` with Pacman. |
+| Fedora 44 x86_64 | `linux-x64.rpm` | Enable the getBible feed and install `getbible` with DNF. |
+| Arch Linux x86_64 | `linux-x64.pkg.tar.zst` | Enable the getBible feed and install `getbible` with Pacman. |
 | Other compatible Linux x64 | `linux-x64.tar.gz` | Extract the entire folder and run `getbible` inside it; install its GTK/runtime dependencies from the host distribution. |
 | Windows x64 | `windows-x64-setup.exe` | Run the installer; it installs for the current user without administrator access. |
 | macOS | `macos-<architecture>.dmg` | Open, drag getBible into Applications, then launch it. `universal` supports both Intel and Apple Silicon. |
@@ -47,7 +47,7 @@ preserved.
 ## VDM Linux feeds
 
 **getBible** is the native Flutter reader. Its Linux package and launcher are
-`getbible`. The separate `getbible-life` package opens the website in a WebView.
+`getbible`. The [separate desktop wrapper](https://github.com/getbible/desktop) opens the website in a WebView.
 
 | Target (x86_64) | Alpha, beta and RC feed | Stable feed | Install after registering the feed |
 |---|---|---|---|
@@ -56,7 +56,7 @@ preserved.
 | Fedora 44 | `fedora44-preview` | `fedora44` | `sudo dnf install getbible` |
 | Arch Linux | `preview` | `stable` | `sudo pacman -Syu getbible` |
 
-The [GetBible package installation page](https://get.vastdevelopmentmethod.com/assets/install.html?owner=getBible)
+The [getBible package installation page](https://get.vastdevelopmentmethod.com/assets/install.html?owner=getBible)
 lists the available repository configurations. Choose the preview feed for
 alpha releases. Stable feeds receive the first stable release. Run `getbible`
 or open **getBible** from the desktop menu. Regular system updates use the
@@ -95,6 +95,62 @@ EOF
 
 To upgrade, run `sudo apt update && sudo apt install --only-upgrade getbible`.
 To remove the system package, run `sudo apt remove getbible`.
+
+### Fedora 44
+
+Register the preview repository and verify its signing key before installing.
+
+```bash
+(
+  set -eu
+  feed='https://get.vastdevelopmentmethod.com/api/packages/getBible/rpm'
+  key="$(mktemp)"
+  trap 'rm -f "$key"' EXIT
+  curl -fsSL "$feed/repository.key" -o "$key"
+  fingerprint="$(gpg --batch --show-keys --with-colons "$key" |
+    awk -F: '$1=="pub"{p=1} $1=="fpr" && p{print $10;p=0}')"
+  test "$fingerprint" = 28276024A37DD28C8BA69279913166FA191AC110
+  sudo install -D -m 0644 "$key" /etc/pki/rpm-gpg/getbible-vdm.key
+  sudo tee /etc/yum.repos.d/getbible-preview.repo >/dev/null <<EOF
+[getbible-preview]
+name=getBible preview
+baseurl=$feed/fedora44-preview
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/getbible-vdm.key
+EOF
+  sudo dnf --refresh install --from-repo=getbible-preview getbible
+)
+```
+
+### Arch Linux
+
+Import the preview signing key and verify its fingerprint before granting it
+local trust.
+
+```bash
+(
+  set -eu
+  key="$(mktemp)"
+  trap 'rm -f "$key"' EXIT
+  curl -fsSL 'https://get.vastdevelopmentmethod.com/api/packages/getBible/arch/repository.key' -o "$key"
+  fingerprint="$(gpg --batch --show-keys --with-colons "$key" |
+    awk -F: '$1=="pub"{p=1} $1=="fpr" && p{print $10;p=0}')"
+  test "$fingerprint" = 0ACCB2CC81589105B9BB412293DAECCDA3325351
+  sudo pacman-key --add "$key"
+  sudo pacman-key --lsign-key "$fingerprint"
+)
+```
+
+Add this repository to `/etc/pacman.conf` and install with
+`sudo pacman -Syu getbible-preview/getbible`.
+
+```ini
+[getbible-preview]
+SigLevel = Required
+Server = https://get.vastdevelopmentmethod.com/api/packages/getBible/arch/preview/$arch
+```
 
 ## Verify and open unsigned desktop builds
 

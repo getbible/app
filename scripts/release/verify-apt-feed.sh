@@ -59,7 +59,16 @@ apt-get "${feed_only[@]}" download "getbible=$version"
 downloads=(*.deb)
 [[ ${#downloads[@]} == 1 && -f ${downloads[0]} ]]
 cmp -- "$tested" "${downloads[0]}"
-if [[ -n "$previous" ]]; then
+if [[ "$APT_SUITE" == jammy-preview && "$version" == '1.0.0~alpha.7-8' ]]; then
+    # The last release before this feed was installed directly from GitHub.
+    baseline=getbible-1.0.0-alpha.6-build.7-linux-x64.deb
+    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 \
+        "https://github.com/getbible/app/releases/download/v1.0.0-alpha.6/$baseline" -o "$baseline"
+    printf '%s  %s\n' 3c82395afa1ecb6a0d624c0972991bb512568e4272e565a4ca3cf1ca6cc00454 "$baseline" | sha256sum --check --strict
+    apt-get install -y "./$baseline"
+    [[ "$(dpkg-query -W -f='${Version}' getbible)" == '1.0.0~alpha.6-7' ]]
+    apt-get install --only-upgrade -y "getbible=$version"
+elif [[ -n "$previous" ]]; then
     apt-get install -y "getbible=$previous"
     [[ "$(dpkg-query -W -f='${Version}' getbible)" == "$previous" ]]
     apt-get install --only-upgrade -y "getbible=$version"

@@ -82,25 +82,46 @@ registry_key() {
 # Only the PUT request uses the publisher credential. Check an uncertain write
 # by downloading anonymously so a lost response never requires replacing a file.
 transfer() {
-    local asset=$1 upload=$2 download=$3 destination=$4 status delay
-    status=$("${public[@]}" --output "$destination" --write-out '%{http_code}' "$registry/$download")
+    local asset=$1 upload=$2 download=$3 destination=$4 status put_status attempt delay
+    local url="$registry/$download" nonce="${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}-$BASHPID-$RANDOM"
+    local -a readback=("${public[@]}" --header 'Cache-Control: no-cache' --output "$destination" --write-out '%{http_code}')
+
+    status=$("${readback[@]}" "$url?verify=$nonce-preflight") || status=000
     case "$status" in
-        200) ;;
-        404)
-            status=$(curl "${curl_args[@]}" --user "$auth" --upload-file "$asset" \
-                --output /dev/null --write-out '%{http_code}' "$registry/$upload") || status=000
-            case "$status" in
-                200|201|409|000|5??) ;;
-                *) fail "Upload failed with HTTP $status: $upload" ;;
-            esac
-            for delay in 0 1 2 4 8; do
-                if (( delay )); then sleep "$delay"; fi
-                status=$("${public[@]}" --output "$destination" --write-out '%{http_code}' "$registry/$download") || status=000
-                case "$status" in 200) break ;; 404|000|5??) ;; *) break ;; esac
-            done
-            ;;
+        200) return 0 ;;
+        404) ;;
+        *) fail "Anonymous download failed with HTTP $status: $download" ;;
     esac
-    [[ "$status" == 200 ]] || fail "Anonymous download failed with HTTP $status: $download"
+
+    for attempt in 1 2; do
+        put_status=$(curl "${curl_args[@]}" --user "$auth" --upload-file "$asset" \
+            --output /dev/null --write-out '%{http_code}' "$registry/$upload") || put_status=000
+        printf 'Package upload attempt %s returned HTTP %s: %s\n' "$attempt" "$put_status" "$upload"
+        case "$put_status" in
+            200|201|409|000|408|429|5??) ;;
+            *) fail "Upload failed with HTTP $put_status: $upload" ;;
+        esac
+
+        # A just-created file may be visible after the upload response. Each
+        # read uses a fresh URL so a cached 404 cannot hide the actual file.
+        for delay in 0 2 4 8 16 32 60; do
+            if (( delay )); then sleep "$delay"; fi
+            status=$("${readback[@]}" --retry 0 "$url?verify=$nonce-$attempt-$delay") || status=000
+            case "$status" in
+                200) return 0 ;;
+                404|000|408|429|5??) ;;
+                *) fail "Anonymous download failed with HTTP $status after upload HTTP $put_status: $download" ;;
+            esac
+        done
+
+        # A successful or conflicting write must never be sent again here.
+        # Retry an inconclusive write only after the origin still reports 404.
+        case "$put_status:$status" in
+            000:404|408:404|429:404|5??:404) ;;
+            *) break ;;
+        esac
+    done
+    fail "Package is unverified after upload HTTP $put_status and anonymous download HTTP $status: $download"
 }
 
 record() {
@@ -189,8 +210,6 @@ REPO
         arch)
             verify_input "$stem.pkg.tar.zst"
             fingerprint=$(registry_key arch)
-            pacman-key --init
-            pacman-key --populate archlinux
             pacman-key --add "$work/arch.key"
             pacman-key --lsign-key "$fingerprint"
             cat >> /etc/pacman.conf <<REPO

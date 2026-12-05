@@ -180,7 +180,12 @@ def verified_assets(directory: Path, metadata: dict, required_signed=()):
         prefix = f'getbible-{metadata["artifact_version"]}-{target}-{arch}{suffix}'
         if path.name != prefix + "-manifest.json":
             raise ReleaseError(f"Manifest filename disagrees with its identity: {path.name}")
-        expected_names = {prefix + suffix for suffix in SUFFIXES[target]}
+        suffixes = SUFFIXES[target]
+        # The published x64 inventory adds Fedora and Arch at alpha.7 (build 8).
+        # Earlier CI archives and arm64 DEB/archive builds remain verifiable.
+        if target == "linux" and arch == "x64" and metadata["build_number"] >= 8:
+            suffixes = suffixes | {".rpm", ".pkg.tar.zst"}
+        expected_names = {prefix + suffix for suffix in suffixes}
         entries = manifest.get("artifacts")
         if not isinstance(entries, list) or len(entries) != len(expected_names):
             raise ReleaseError(f"Incomplete package list: {path.name}")
@@ -294,7 +299,8 @@ def release_notes(repository: str, metadata: dict, manifests: list[Path], source
         f'- **Linux (Debian/Ubuntu):** run `sudo apt install ./{linux}` from the download directory, '
         'then open **getBible** from Applications or run `getbible`. The `.tar.gz` is a portable '
         'Flutter bundle for compatible Linux hosts; keep its `lib/` and `data/` beside the executable. '
-        'This release does not contain an AppImage.\n'
+        'Linux feed instructions are in the [installation guide]'
+        f'(https://github.com/{repository}/blob/{metadata["git_sha"]}/docs/INSTALLING.md#vdm-linux-feeds).\n'
         '- **Windows:** run the `-setup.exe`. It installs for the current user and includes the required '
         'Microsoft runtime. An unsigned build may show SmartScreen; after checking this source and its '
         'checksum, use **More info → Run anyway** if your device policy allows. The portable ZIP also '

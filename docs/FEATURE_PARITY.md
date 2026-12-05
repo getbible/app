@@ -102,3 +102,8 @@ bounding transient negative native insets at zero. The iPad acceptance failure
 exposed this layout boundary; focused keyboard-metrics regressions accompany
 the production correction. Native input, draft retention and exact clipboard
 assertions remain part of the composed target journeys.
+
+
+Linux distribution uses the same native reader, desktop ID and backup format on
+each target. For package names and installation, see [the Linux distribution
+instructions](INSTALLING.md#vdm-linux-feeds).

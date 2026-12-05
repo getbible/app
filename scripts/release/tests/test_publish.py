@@ -123,8 +123,11 @@ class PublicationTests(unittest.TestCase):
     def write_inventory(self):
         for path in self.dist.iterdir():
             path.unlink()
+        linux_endings = (".deb", ".tar.gz")
+        if self.metadata["build_number"] >= 8:
+            linux_endings += (".rpm", ".pkg.tar.zst")
         for target, arch, endings in (
-            ("linux", "x64", (".deb", ".tar.gz")),
+            ("linux", "x64", linux_endings),
             ("windows", "x64", ("-portable.zip", "-setup.exe")),
             ("macos", "universal", (".app.zip", ".dmg")),
             ("ios-device", "arm64", (".app.zip",)),
@@ -196,6 +199,19 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(publish.ReleaseError, "Invalid web hosting path"):
             publish.publish(self.client, self.dist, self.metadata)
         self.assertEqual(self.client.writes, [])
+
+    def test_new_linux_release_requires_the_native_packages(self):
+        self.metadata.update({
+            "build_number": 8, "version": "1.0.0-beta.1+8",
+            "artifact_version": "1.0.0-beta.1-build.8",
+        })
+        self.write_inventory()
+        assets, _ = publish.verified_assets(self.dist, self.metadata)
+        self.assertTrue(any(name.endswith(".pkg.tar.zst") for name in assets))
+        rpm = next(self.dist.glob("*.rpm"))
+        rpm.unlink()
+        with self.assertRaises(publish.ReleaseError):
+            publish.verified_assets(self.dist, self.metadata)
 
     def test_alpha_five_notes_explain_clean_install_before_downloads(self):
         metadata = {**self.metadata, "release_version": "1.0.0-alpha.5"}

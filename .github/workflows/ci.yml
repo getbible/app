@@ -106,7 +106,8 @@ jobs:
       - name: Install native build and packaging prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev xvfb dbus-x11 dpkg-dev desktop-file-utils xdg-utils
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev xvfb dbus-x11 dpkg-dev desktop-file-utils xdg-utils rpm
+          docker pull archlinux/archlinux:base-devel
       - uses: actions/download-artifact@v4
         with:
           name: release-metadata
@@ -126,7 +127,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
       - run: flutter build linux --release --build-name "$VERSION_NAME" --build-number "$BUILD_NUMBER"
-      - run: python scripts/release/package.py package --target linux --metadata build/release-metadata.json --output dist --arch x64
+      - run: python scripts/release/package.py package --target linux --native-linux --metadata build/release-metadata.json --output dist --arch x64
       - name: Validate Debian installation and installed application startup
         run: |
           sudo apt-get install -y ./dist/*.deb
@@ -139,6 +140,44 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 90
+
+  linux-distributions:
+    needs: [metadata, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'debian:13', 'fedora:44', 'archlinux:base']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages-linux-${{ needs.metadata.outputs.artifact_version }}
+          path: dist
+      - name: Install and launch the release package
+        env:
+          DISTRO_IMAGE: ${{ matrix.image }}
+        run: docker run --rm -v "$PWD:/work:ro" "$DISTRO_IMAGE" bash /work/scripts/release/test_linux_install.sh
+
+  attest-linux:
+    needs: [metadata, linux-distributions]
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages-linux-${{ needs.metadata.outputs.artifact_version }}
+          path: dist
+      - name: Attest the tested Linux package manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: dist/*-linux-x64-manifest.json
+          create-storage-record: false
 
   web:
     needs: metadata

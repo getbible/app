@@ -15,7 +15,7 @@ The React application at [`getbible/app.getbible.life`](https://github.com/getbi
 | Web | `flutter run -d chrome` | Static website ZIP with an offline application shell |
 | Windows | `flutter run -d windows` | Setup EXE and portable ZIP |
 | macOS | `flutter run -d macos` | Drag-to-Applications DMG and APP ZIP |
-| Linux | `flutter run -d linux` | Debian DEB installer and portable TAR.GZ |
+| Linux | `flutter run -d linux` | DEB, Fedora RPM, Arch package, and portable TAR.GZ |
 
 Download published versions from [GitHub Releases](https://github.com/getbible/app/releases).
 Alpha 5 establishes the corrected **getBible** naming and requires removing
@@ -23,8 +23,9 @@ earlier alpha installations and their local test data. This development reset
 does not migrate previous installation or database names.
 See [installation and testing](docs/INSTALLING.md) for device requirements,
 unsigned-package behavior and checksum verification. Flutter creates application
-bundles; this repository's packaging scripts turn them into installers. Linux
-currently has a DEB and portable bundle, not an AppImage.
+bundles; this repository's packaging scripts turn them into installers. The native Linux reader installs as `getbible`. Linux preview feeds are available
+through [VDM Packages](https://get.vastdevelopmentmethod.com/assets/install.html?owner=getBible).
+See [Linux feed setup and install commands](docs/INSTALLING.md#vdm-linux-feeds).
 
 ## Requirements
 

@@ -1,0 +1,13 @@
+pkgname=getbible
+pkgver=@VERSION@
+pkgrel=@BUILD@
+pkgdesc="getBible native Scripture reader"
+arch=('x86_64')
+url="https://getbible.net/"
+license=('GPL-3.0-only')
+depends=('gtk3' 'sqlite' 'gcc-libs' 'libepoxy' 'mesa' 'xdg-utils')
+options=('!strip' '!debug')
+
+package() {
+    cp -a /payload/opt /payload/usr "$pkgdir/"
+}

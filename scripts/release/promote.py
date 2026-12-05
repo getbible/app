@@ -249,7 +249,13 @@ def main() -> int:
             raise ReleaseError("Source run ID must be a positive integer")
         client = ArtifactGitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
         with tempfile.TemporaryDirectory(prefix="getbible-release-") as directory:
-            url = promote(client, int(args.run_id), Path(directory))
+            workspace = Path(directory)
+            url = promote(client, int(args.run_id), workspace)
+            metadata = json.loads((workspace / "metadata/release-metadata.json").read_text())
+        if outputs := os.environ.get("GITHUB_OUTPUT"):
+            with Path(outputs).open("a", encoding="utf-8") as output:
+                output.write(f"tag={url.rsplit('/', 1)[-1]}\n")
+                output.write(f"linux_feeds={'true' if metadata['build_number'] >= 8 else 'false'}\n")
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with Path(summary).open("a", encoding="utf-8") as output:
                 output.write(f"### Download tested packages\n\n[{url}]({url})\n\nSource Flutter CI run: {args.run_id}. No application rebuild was performed.\n")

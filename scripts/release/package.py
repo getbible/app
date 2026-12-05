@@ -192,6 +192,7 @@ class PackageContext:
     signing_mode: str = "unsigned"
     sign_hook: Path | None = None
     apksigner: Path | None = None
+    native_linux: bool = False
 
 
 class Packager:
@@ -314,6 +315,46 @@ class LinuxPackager(Packager):
         if result.returncode:
             raise PackagingError(f"dpkg-deb failed: {result.stdout}\n{result.stderr}")
         run([tool("dpkg-deb"), "--info", output])
+        if self.context.native_linux:
+            self.build_native_packages(deb)
+
+    def build_native_packages(self, payload: Path) -> None:
+        """Package the identical application files using rpmbuild and Arch makepkg."""
+        if self.arch != "x64":
+            raise PackagingError("Fedora and Arch packages currently require --arch x64")
+        metadata = self.context.metadata
+        recipes = self.context.repo / "packaging/linux"
+        work = self.context.staging / "work"
+
+        rpm_root = work / "rpmbuild"
+        run([tool("rpmbuild"), "-bb", "--define", f"_topdir {rpm_root}",
+             "--define", f"getbible_payload {payload}",
+             "--define", f"getbible_version {metadata.release_version.replace('-', '~')}",
+             "--define", f"getbible_release {metadata.build_number}",
+             require(recipes / "getbible.spec")])
+        rpm, = (rpm_root / "RPMS/x86_64").glob("getbible-*.rpm")
+        rpm.rename(self.output(".rpm", "Fedora package"))
+
+        arch_dir = work / "makepkg"
+        arch_dir.mkdir()
+        recipe = require(recipes / "PKGBUILD.in").read_text(encoding="utf-8")
+        arch_version = metadata.release_version.replace("-", "")
+        (arch_dir / "PKGBUILD").write_text(
+            recipe.replace("@VERSION@", arch_version).replace("@BUILD@", str(metadata.build_number)),
+            encoding="utf-8",
+        )
+        # CI pulls the base-devel toolchain first. makepkg runs without network
+        # access as a non-root builder; the staged application is read-only.
+        run([tool("docker"), "run", "--rm", "--pull=never", "--network=none",
+             "-e", f"SOURCE_DATE_EPOCH={metadata.source_date_epoch}",
+             "-v", f"{arch_dir}:/build", "-v", f"{payload}:/payload:ro", "-w", "/build",
+             "archlinux/archlinux:base-devel", "bash", "-euc",
+             'uid=$(stat -c %u /build); '
+             'if ! id -nu "$uid" >/dev/null 2>&1; then useradd -m -u "$uid" builder; fi; '
+             'runuser -u "$(id -nu "$uid")" -- makepkg --nodeps --nocheck'])
+        pkg = require(arch_dir / f"getbible-{arch_version}-{metadata.build_number}-x86_64.pkg.tar.zst")
+        pkg.rename(self.output(".pkg.tar.zst", "Arch Linux package"))
+
 
 
 class WindowsPackager(Packager):
@@ -642,7 +683,7 @@ def package(args: argparse.Namespace) -> None:
         context = PackageContext(
             repo, metadata, staging, args.target, args.arch, source, args.base_href,
             getattr(args, "signing_mode", "unsigned"), getattr(args, "sign_hook", None),
-            getattr(args, "apksigner", None),
+            getattr(args, "apksigner", None), getattr(args, "native_linux", False),
         )
         packager = PACKAGERS[args.target](context)
         packager.build()
@@ -683,6 +724,8 @@ def main() -> int:
     package_parser.add_argument("--output", type=Path, default=Path("dist"))
     package_parser.add_argument("--input", type=Path)
     package_parser.add_argument("--arch", choices=("x64", "arm64"), default="x64")
+    package_parser.add_argument("--native-linux", action="store_true",
+                                help="Also build Fedora and Arch x64 packages with rpmbuild and the local Arch base-devel Docker image")
     package_parser.add_argument("--base-href", default="/flutter/")
     package_parser.add_argument("--signing-mode", choices=("unsigned", "distribution"), default="unsigned")
     package_parser.add_argument("--sign-hook", type=Path, help="Platform signing script, invoked only for explicit distribution packaging")

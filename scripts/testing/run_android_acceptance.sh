@@ -27,7 +27,11 @@ flutter build apk --debug --target-platform=android-x64 \
   --target=integration_test/platform_acceptance_test.dart \
   2>&1 | tee build/runtime-evidence/build.log
 python scripts/testing/prepare_android_emulator.py --device "$android_device"
-flutter drive --driver=test_driver/platform_acceptance.dart \
+# Use the authenticated VM endpoint directly for this single driver. The SDK
+# can retry a lost connection indefinitely. Bound only the prebuilt APK run
+# so a stalled connection fails while the EXIT trap can still gather evidence.
+timeout --kill-after=30s 12m flutter drive --no-dds --no-pub \
+  --driver=test_driver/platform_acceptance.dart \
   --target=integration_test/platform_acceptance_test.dart \
   --use-application-binary=build/app/outputs/flutter-apk/app-debug.apk \
   -d "$android_device" 2>&1 | tee build/runtime-evidence/driver.log

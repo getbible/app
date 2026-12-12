@@ -528,6 +528,12 @@ clipboard. The dedicated emulator is kept awake; failure artifacts include
 window/activity/power state, all-buffer logcat and a native screenshot. Synthetic
 widget focus alone does not establish Android clipboard permission.
 
+The Android acceptance job builds the integration APK once, then connects
+the driver directly to the authenticated Dart VM service without the optional
+Dart Development Service proxy. Only the drive step has a 12-minute limit.
+A timeout fails the job and leaves time to collect the emulator diagnostics.
+The launcher never retries a failed assertion.
+
 The iOS acceptance launcher selects an available device as a runtime/model
 template, builds the integration APP once, and creates a separate simulator for
 the job. The new device uses the same runtime and device type. Its UUID must be

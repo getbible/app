@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/ui_strings.dart';
 import '../../domain/models/bible.dart';
+import 'infrastructure_credit.dart';
 
 /// A catalogue-only translation chooser. Browsing never changes the reader or
 /// acquires Scripture; the owner commits a choice through [onOpen].
@@ -219,8 +221,6 @@ class _ReaderTranslationPickerState extends State<ReaderTranslationPicker> {
                 ],
                 if (!_choosing && candidate != null) ...[
                   const SizedBox(height: 16),
-                  _details(context, candidate),
-                  const SizedBox(height: 16),
                   if (_error != null)
                     Semantics(
                       liveRegion: true,
@@ -261,6 +261,9 @@ class _ReaderTranslationPickerState extends State<ReaderTranslationPicker> {
                           : strings.text('Open in reader'),
                     ),
                   ),
+                  // Keep Open within reach even for long licensing histories.
+                  const SizedBox(height: 16),
+                  _details(context, candidate),
                 ],
                 if (widget.translations.isEmpty)
                   Padding(
@@ -322,37 +325,76 @@ class _ReaderTranslationPickerState extends State<ReaderTranslationPicker> {
   Widget _details(BuildContext context, Translation translation) {
     final strings = UiStrings.of(context);
     final theme = Theme.of(context);
+    final source = Uri.tryParse(translation.url.trim());
+    final history = translation.distributionHistory.entries.where(
+      (item) => item.value.trim().isNotEmpty,
+    );
     final fields = <(String, String)>[
       (strings('translation'), translation.translation),
       (strings('language'), translation.resolvedLanguage),
       (strings.text('Abbreviation'), translation.abbreviation.toUpperCase()),
+      (strings.text('Version'), translation.distributionVersion),
+      (strings.text('Version date'), translation.distributionVersionDate),
       (strings('description'), translation.description),
-      (strings('license'), translation.distributionLicense),
-      (strings('aboutAndContact'), translation.distributionAbout),
+      (strings.text('License and copyright'), translation.distributionLicense),
+      (strings.text('About'), translation.distributionAbout),
+      (strings.text('Source type'), translation.distributionSourceType),
       (strings('source'), translation.distributionSource),
+      (strings('versification'), translation.distributionVersification),
+      (strings.text('Catalog subject'), translation.distributionLcsh),
     ];
+    Widget field(String label, String value) => Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(label, style: theme.textTheme.labelLarge),
+          Text(value, textDirection: _direction(translation)),
+        ],
+      ),
+    );
     return Card(
       key: const ValueKey('translation-picker-details'),
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                strings('translationDetails'),
-                style: theme.textTheme.titleMedium,
+        child: SelectionArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  strings('translationDetails'),
+                  style: theme.textTheme.titleMedium,
+                ),
               ),
-            ),
-            for (final (label, value) in fields)
-              if (value.trim().isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(label, style: theme.textTheme.labelLarge),
-                Text(value, textDirection: _direction(translation)),
-              ],
-          ],
+              for (final (label, value) in fields)
+                if (value.trim().isNotEmpty) field(label, value),
+              if (history.isNotEmpty)
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(strings('translationHistory')),
+                  children: [
+                    for (final item in history)
+                      field(
+                        strings.text('History — {key}', {'key': item.key}),
+                        item.value,
+                      ),
+                  ],
+                ),
+              if (source != null &&
+                  source.host.isNotEmpty &&
+                  (source.isScheme('https') || source.isScheme('http')))
+                TextButton.icon(
+                  onPressed: () => launchUrl(source),
+                  icon: const Icon(Icons.open_in_new),
+                  label: Text(strings.text('Translation source')),
+                ),
+              const SizedBox(height: 16),
+              const InfrastructureCredit(),
+            ],
+          ),
         ),
       ),
     );

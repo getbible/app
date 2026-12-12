@@ -37,8 +37,10 @@ class ScriptureVerificationBadge extends StatelessWidget {
           onPressed: onPressed,
           icon: Icon(
             verified ? Icons.verified_user_outlined : Icons.cloud_off_outlined,
-            size: 18,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            size: 21,
+            color: verified
+                ? Theme.of(context).colorScheme.tertiary
+                : Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
       ),

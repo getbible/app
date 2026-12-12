@@ -85,6 +85,21 @@ void main() {
       owner.performAction(button.id, SemanticsAction.tap);
       await tester.pumpAndSettle();
       expect(find.byType(ScriptureVerificationNotice), findsOneWidget);
+      final notice = tester.getSemantics(
+        find.byType(ScriptureVerificationNotice),
+      );
+      final message = tester
+          .widget<Text>(
+            find.textContaining(
+              freshness == CacheFreshness.cachedVerified
+                  ? 'matches the current source'
+                  : 'last known good copy',
+            ),
+          )
+          .data!;
+      expect(notice.label, message);
+      expect(notice.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+      expect(find.bySemanticsLabel(message), findsOneWidget);
       expect(
         verificationButton().getSemanticsData().flagsCollection.isExpanded,
         Tristate.isTrue,

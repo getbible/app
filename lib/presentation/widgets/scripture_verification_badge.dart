@@ -63,8 +63,19 @@ class ScriptureVerificationNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final verified = freshness != CacheFreshness.cachedUnverified;
     final theme = Theme.of(context);
+    final message = verified
+        ? UiStrings.of(context).text(
+            'This chapter was checked against the hash published by getBible and matches the current source.',
+          )
+        : UiStrings.of(context).text(
+            'This is the last known good copy saved on this device. It remains readable offline, but the current source hash could not be checked.',
+          );
+    // The scroll view creates its own semantics boundary. Announce the whole
+    // explanation once on the live region, keeping both actions independent.
     return Semantics(
+      container: true,
       liveRegion: true,
+      label: message,
       child: Container(
         key: const ValueKey('scripture-verification-notice'),
         constraints: BoxConstraints(
@@ -89,15 +100,8 @@ class ScriptureVerificationNotice extends StatelessWidget {
                 child: Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
-                      verified
-                          ? UiStrings.of(context).text(
-                              'This chapter was checked against the hash published by getBible and matches the current source.',
-                            )
-                          : UiStrings.of(context).text(
-                              'This is the last known good copy saved on this device. It remains readable offline, but the current source hash could not be checked.',
-                            ),
-                      style: theme.textTheme.bodySmall,
+                    ExcludeSemantics(
+                      child: Text(message, style: theme.textTheme.bodySmall),
                     ),
                     TextButton(
                       onPressed: () =>

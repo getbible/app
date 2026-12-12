@@ -308,7 +308,7 @@ void main() {
       await tester.tap(find.byTooltip('Close Study tools'));
       await _settle(tester, state);
       expect(find.byType(StudyWorkspace), findsNothing);
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Study'));
+      await tester.tap(find.byTooltip(state.ui('study')));
       await _settle(tester, state);
       // The generic manager must start with all topics and no stale origin.
       expect(find.text('Back to verse'), findsNothing);
@@ -377,12 +377,24 @@ void main() {
       await tester.tap(find.byTooltip('Close verification explanation'));
       await tester.pumpAndSettle();
       expect(notice, findsNothing);
-      final licensing = find.widgetWithText(TextButton, 'Fixture Bible');
-      await tester.ensureVisible(licensing);
-      await tester.tap(licensing);
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('Fixture Bible'),
+        ),
+        findsNothing,
+        reason: 'The chapter footer must not repeat the translation.',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('reader-translation-selector')),
+      );
       await tester.pumpAndSettle();
-      final attribution = find.text('Powered by getBible APIs.');
+      final attribution = find.descendant(
+        of: find.byKey(const ValueKey('translation-picker-details')),
+        matching: find.text('Powered by getBible APIs.'),
+      );
       await tester.ensureVisible(attribution);
+      await tester.pumpAndSettle();
       expect(find.text('The Word for the world!'), findsOneWidget);
       await tester.tap(attribution);
       await tester.pumpAndSettle();

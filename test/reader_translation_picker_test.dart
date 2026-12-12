@@ -246,6 +246,7 @@ void main() {
       },
     );
     await tester.ensureVisible(_key('translation-picker-open'));
+    await tester.pump();
     await tester.tap(_key('translation-picker-open'));
     await tester.pump();
 
@@ -271,9 +272,11 @@ void main() {
       onClose: () => closed = true,
     );
     await tester.ensureVisible(_key('translation-picker-open'));
+    await tester.pump();
     await tester.tap(_key('translation-picker-open'));
     await tester.pump();
     await tester.ensureVisible(_key('translation-picker-close'));
+    await tester.pump();
     await tester.tap(_key('translation-picker-close'));
     await tester.pump();
 

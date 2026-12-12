@@ -227,12 +227,7 @@ void main() {
 
         await tester.tap(find.byTooltip('Close Study tools'));
         await _settle(tester);
-        final launcher = find.byTooltip(state.ui('study'));
-        await tester.tap(
-          launcher.evaluate().isNotEmpty
-              ? launcher
-              : find.widgetWithText(OutlinedButton, state.ui('study')),
-        );
+        await tester.tap(find.byTooltip(state.ui('study')));
         await _settle(tester);
         expect(
           tester.widget<StudyWorkspace>(find.byType(StudyWorkspace)).contextual,

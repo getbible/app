@@ -180,15 +180,11 @@ String _savedText(AppState state, Passage passage) => state.savedNotes
 void _expectPassageEnabled(WidgetTester tester, bool enabled) {
   for (final key in [
     'reader-passage-selector',
-    'reader-mobile-passage-selector',
+    'reader-translation-selector',
   ]) {
-    final field = tester.widget<TextButton>(find.byKey(ValueKey(key)));
+    final field = tester.widget<ButtonStyleButton>(find.byKey(ValueKey(key)));
     expect(field.onPressed != null, enabled);
   }
-  final translation = tester.widget<OutlinedButton>(
-    find.byKey(const ValueKey('reader-translation-selector')),
-  );
-  expect(translation.onPressed != null, enabled);
 }
 
 void _expectBackupEnabled(WidgetTester tester, bool enabled) {

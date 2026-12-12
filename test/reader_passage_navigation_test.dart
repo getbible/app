@@ -50,9 +50,47 @@ void main() {
         final translation = find.byKey(
           const ValueKey('reader-translation-selector'),
         );
-        expect(tester.getRect(selector).left, lessThanOrEqualTo(112));
-        expect(tester.getRect(translation).left, lessThan(80));
-        expect(tester.getSize(selector).height, greaterThanOrEqualTo(48));
+        final search = find.byTooltip(state.ui('searchThisTranslation'));
+        final previous = find.byTooltip(state.ui('previousChapter'));
+        final next = find.byTooltip(state.ui('nextChapter'));
+        final preview = find.byTooltip('Reference preview');
+        final verified = find.byTooltip('Verified Scripture');
+        _expectRow(tester, [search, translation]);
+        if (compact) {
+          _expectRow(tester, [previous, selector, preview, verified, next]);
+          expect(
+            tester.getRect(previous).top,
+            greaterThanOrEqualTo(tester.getRect(translation).bottom),
+          );
+        } else {
+          _expectRow(tester, [
+            translation,
+            previous,
+            selector,
+            next,
+            preview,
+            verified,
+          ]);
+        }
+        expect(
+          find.descendant(
+            of: translation,
+            matching: find.text(compact ? 'TST' : 'Fixture Bible'),
+          ),
+          findsOneWidget,
+        );
+        // A short chapter opened at verse 3 still starts at the very top.
+        expect(
+          find.descendant(of: selector, matching: find.text('Genesis 1')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(ListView),
+            matching: find.text('Fixture Bible'),
+          ),
+          findsNothing,
+        );
         await _capture(tester, compact ? 'phone-reader' : 'desktop-reader');
         await tester.tap(selector);
         await _settle(tester);
@@ -96,10 +134,109 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      '${compact ? 'phone' : 'desktop'} keeps both chapter controls outside Scripture and tracks the visible verse',
+      (tester) async {
+        _viewport(tester, Size(compact ? 390 : 1250, 700));
+        const initial = Passage(
+          translation: 'tst',
+          book: _extendedBook,
+          chapter: 7,
+          verse: 1,
+        );
+        final fixture = _NavigationFixture(
+          verseIds: [for (var id = 1; id <= 99; id += 2) id],
+        );
+        final state = await _reader(tester, fixture, initial: initial);
+        final list = find.byType(ListView);
+        final previous = find.byTooltip(state.ui('previousChapter'));
+        final next = find.byTooltip(state.ui('nextChapter'));
+        final passage = find.byKey(const ValueKey('reader-passage-selector'));
+        final translation = find.byKey(
+          const ValueKey('reader-translation-selector'),
+        );
+        final width = tester.getSize(list).width;
+
+        Future<void> scroll(double dy) async {
+          await tester.drag(list, Offset(0, dy));
+          await tester.pumpAndSettle();
+          await _settle(tester);
+          expect(tester.getSize(list).width, width);
+          expect(state.passage, initial);
+        }
+
+        Future<void> checkPosition() async {
+          final viewport = tester.getRect(list);
+          final visible = tester
+              .widgetList<Semantics>(
+                find.descendant(of: list, matching: find.byType(Semantics)),
+              )
+              .firstWhere(
+                (widget) =>
+                    widget.properties.label?.startsWith('Extended Book 7:') ==
+                        true &&
+                    tester.getRect(find.byWidget(widget)).overlaps(viewport),
+              );
+          final reference = visible.properties.label!.split('.').first;
+          expect(reference, isNot('Extended Book 7:1'));
+          expect(
+            find.descendant(of: passage, matching: find.text(reference)),
+            findsOneWidget,
+          );
+          final saved = await tester.runAsync(
+            state.settings.getLastReadingPosition,
+          );
+          expect(saved?.verse, int.parse(reference.split(':').last));
+        }
+
+        await scroll(-420);
+        expect(translation, findsNothing);
+        final viewport = tester.getRect(list);
+        final left = tester.getRect(previous);
+        final right = tester.getRect(next);
+        for (final control in [previous, next]) {
+          expect(control.hitTestable(), findsOneWidget);
+          expect(tester.getSize(control).width, greaterThanOrEqualTo(48));
+          expect(tester.getSize(control).height, greaterThanOrEqualTo(48));
+          expect(tester.getRect(control).overlaps(viewport), isFalse);
+        }
+        if (compact) {
+          _expectRow(tester, [previous, passage, next]);
+          expect(left.bottom, lessThanOrEqualTo(viewport.top));
+          expect(find.byTooltip('Reference preview'), findsNothing);
+          await checkPosition();
+        } else {
+          expect(left.right, lessThanOrEqualTo(viewport.left));
+          expect(right.left, greaterThanOrEqualTo(viewport.right));
+          expect(left.center.dy, closeTo(viewport.center.dy, 1));
+          expect(right.center.dy, closeTo(viewport.center.dy, 1));
+        }
+        await _capture(tester, compact ? 'phone-reading' : 'desktop-reading');
+        await scroll(100);
+        expect(translation.hitTestable(), findsOneWidget);
+        await checkPosition();
+
+        await scroll(-180);
+        expect(translation, findsNothing);
+        await tester.tap(next);
+        await _until(tester, () => !state.loading);
+        await _settle(tester);
+        expect(state.passage, initial.copyWith(chapter: 9, clearVerse: true));
+        expect(translation.hitTestable(), findsOneWidget);
+        expect(find.text('Extended Book 9'), findsOneWidget);
+        expect(
+          find.byTooltip('Bookmarks for Extended Book 9:1').hitTestable(),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   }
 
   testWidgets(
-    '320px RTL reader keeps selectors physically left and keyboard picker controls reachable at 200% text',
+    '320px RTL reader keeps arrows on opposite sides and keyboard picker controls reachable at 200% text',
     (tester) async {
       _viewport(tester, const Size(320, 900));
       tester.platformDispatcher.textScaleFactorTestValue = 2;
@@ -111,24 +248,26 @@ void main() {
       final translation = find.byKey(
         const ValueKey('reader-translation-selector'),
       );
-      final mobile = find.byKey(
-        const ValueKey('reader-mobile-passage-selector'),
-      );
-      for (final control in [passage, translation, mobile]) {
+      for (final control in [passage, translation]) {
         final bounds = tester.getRect(control);
-        expect(bounds.left, lessThanOrEqualTo(112));
+        expect(bounds.left, greaterThanOrEqualTo(0));
         expect(bounds.right, lessThanOrEqualTo(320));
+        expect(bounds.width, greaterThanOrEqualTo(48));
         expect(bounds.height, greaterThanOrEqualTo(48));
       }
-      expect(Directionality.of(tester.element(translation)), TextDirection.rtl);
-      for (final tooltip in [
-        state.ui('previousChapter'),
-        state.ui('nextChapter'),
-      ]) {
-        expect(tester.getRect(find.byTooltip(tooltip)).left, lessThan(96));
-      }
+      _expectRow(tester, [
+        find.byTooltip(state.ui('previousChapter')),
+        passage,
+        find.byTooltip(state.ui('nextChapter')),
+      ]);
       await tester.tap(passage);
       await _settle(tester);
+      expect(
+        Directionality.of(
+          tester.element(find.byKey(const ValueKey('passage-picker-search'))),
+        ),
+        TextDirection.rtl,
+      );
       tester.view.viewInsets = const FakeViewPadding(bottom: 280);
       addTearDown(tester.view.resetViewInsets);
       await tester.pumpAndSettle();
@@ -354,6 +493,19 @@ void main() {
   );
 }
 
+void _expectRow(WidgetTester tester, List<Finder> controls) {
+  final centre = tester.getCenter(controls.first).dy;
+  double left = 0;
+  for (final control in controls) {
+    final bounds = tester.getRect(control);
+    expect(bounds.center.dy, closeTo(centre, 1), reason: control.toString());
+    expect(bounds.left, greaterThanOrEqualTo(left), reason: control.toString());
+    expect(bounds.width, greaterThanOrEqualTo(48), reason: control.toString());
+    expect(bounds.height, greaterThanOrEqualTo(48), reason: control.toString());
+    left = bounds.right;
+  }
+}
+
 Future<void> _revealPassageControl(WidgetTester tester, Finder control) async {
   final scrollable = tester.state<ScrollableState>(
     find
@@ -488,9 +640,10 @@ Future<void> _until(WidgetTester tester, bool Function() done) async {
 }
 
 final class _NavigationFixture {
-  _NavigationFixture() {
+  _NavigationFixture({this.verseIds = const [1, 3]}) {
     api = GetBibleApiClient(client: MockClient(_respond));
   }
+  final List<int> verseIds;
   late final GetBibleApiClient api;
   final List<String> paths = [];
   Completer<void>? delayChapter;
@@ -591,7 +744,7 @@ final class _NavigationFixture {
     'chapter': chapter,
     'name': '${_bookName(book)} $chapter',
     'verses': [
-      for (final verse in [1, 3])
+      for (final verse in verseIds)
         {
           'chapter': chapter,
           'verse': verse,

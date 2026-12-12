@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getbible/application/commentary_controller.dart';
 import 'package:getbible/core/errors.dart';
@@ -16,11 +17,13 @@ import 'package:getbible/domain/models/commentary.dart';
 import 'package:getbible/domain/models/passage.dart';
 import 'package:getbible/domain/models/reference.dart';
 import 'package:getbible/domain/models/service_envelopes.dart';
+import 'package:getbible/domain/models/study_citation.dart';
 import 'package:getbible/domain/models/study_context.dart';
 import 'package:getbible/domain/repositories/commentary_repository.dart';
 import 'package:getbible/domain/repositories/installed_study_resource.dart';
 import 'package:getbible/domain/repositories/study_preferences_repository.dart';
 import 'package:getbible/presentation/widgets/commentary_panel.dart';
+import 'package:getbible/services/commentary_citations.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -489,6 +492,151 @@ void main() {
     },
   );
 
+  testWidgets(
+    'TSK separates a grouped source line from its exact destinations',
+    (tester) async {
+      fixture['chapter'] = jsonDecode(
+        File('test/fixtures/tsk_psalm39.json').readAsStringSync(),
+      );
+      final coverage = _clone(fixture['coverage']);
+      (coverage['books'] as List)[0] = {
+        'book': 19,
+        'name': 'Psalms',
+        'chapters': [39],
+        'entry_count': 2,
+      };
+      fixture['coverage'] = coverage;
+      final catalogue = _clone(fixture['catalogue']);
+      final module = _clone((catalogue['commentaries'] as List).first)
+        ..['id'] = 'tsk'
+        ..['name'] = 'Treasury of Scripture Knowledge';
+      catalogue['commentaries'] = [module];
+      fixture['catalogue'] = catalogue;
+      final controller = CommentaryController(
+        repository: _Repository(fixture, secondModule: true),
+        preferences: _Preferences(),
+      );
+      addTearDown(controller.dispose);
+      final previews = <StructuredReferenceRequest>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CommentaryPanel(
+              controller: controller,
+              context: const StudyContext(
+                passage: Passage(
+                  translation: 'kjv',
+                  book: 19,
+                  chapter: 39,
+                  verse: 4,
+                ),
+                bookName: 'Psalms',
+                language: 'en',
+              ),
+              onPreviewReference: (request) async {
+                previews.add(request as StructuredReferenceRequest);
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final resource = find.text('Treasury of Scripture Knowledge (en)');
+      expect(resource.hitTestable(), findsOneWidget);
+      expect(find.text('Verse 4'), findsOneWidget);
+      expect(find.text('Verse 5'), findsNothing);
+      final prose = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.byType(SelectionArea),
+          matching: find.byType(RichText),
+        ),
+      );
+      const line = '90:12; 119:84; Job 14:13';
+      final original = controller.entries.single.text;
+      expect(prose.text.toPlainText(includeSemanticsLabels: false), original);
+      final start = original.indexOf(line);
+      final box = prose
+          .getBoxesForSelection(
+            TextSelection(baseOffset: start, extentOffset: start + line.length),
+          )
+          .first;
+      await tester.tapAt(prose.localToGlobal(box.toRect().center));
+      expect(
+        previews.single.selections.map(
+          (s) => (s.book, s.chapter, s.verses.single),
+        ),
+        [(19, 90, 12), (19, 119, 84), (18, 14, 13)],
+      );
+      for (final (label, book, chapter, verse) in [
+        ('Psalms 90:12', 19, 90, 12),
+        ('Psalms 119:84', 19, 119, 84),
+        ('Job 14:13', 18, 14, 13),
+      ]) {
+        await tester.tap(find.widgetWithText(TextButton, label));
+        expect(previews.last.translation, 'kjv');
+        expect(previews.last.sourceLabel, label);
+        final selection = previews.last.selections.single;
+        expect(
+          (selection.book, selection.chapter, selection.verses.single),
+          (book, chapter, verse),
+        );
+      }
+      expect(previews, hasLength(4));
+      await tester.tap(find.text('Whole chapter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Verse 5'), findsOneWidget);
+      final sparse = find.text('Psalms 90:4-5,9-10');
+      await tester.ensureVisible(sparse);
+      await tester.pumpAndSettle();
+      expect(resource.hitTestable(), findsOneWidget);
+      await tester.tap(sparse);
+      expect(previews.last.selections.single.verses, [4, 5, 9, 10]);
+      await tester.tap(find.text('Whole chapter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Verse 4').hitTestable(), findsOneWidget);
+      expect(find.text('Verse 5'), findsNothing);
+      await tester.tap(resource);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Second Commentary (en)').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Second Commentary (en)').hitTestable(), findsOneWidget);
+      expect(controller.selectedModule!.id, 'second');
+      expect(controller.verseMode, isTrue);
+    },
+  );
+
+  test(
+    'citation links respect word boundaries, ranges and duplicate targets',
+    () {
+      StudyCitation citation(String text, int verse) => StudyCitation(
+        reference: 'John 1:$verse',
+        osis: 'John.1.$verse',
+        text: text,
+        book: 43,
+        chapter: 1,
+        verse: verse,
+      );
+      final citations = CommentaryCitations([
+        citation('John 1:1', 1),
+        citation('John 1:1', 1),
+        citation('John 1:1; 3', 1),
+        citation('John 1:1; 3', 3),
+        citation('4', 4),
+      ]);
+      const text =
+          '1John 1:1 John 1:10 John 1:1–3 John 1:1; 3. John 1:1.\n'
+          '4 See John 2:4, 4–6 and 1–4.';
+      final links = citations.links(text, _context()).toList();
+      expect(links.map((link) => text.substring(link.start, link.end)), [
+        'John 1:1; 3',
+        'John 1:1',
+        '4',
+      ]);
+      expect(links.last.start, text.indexOf('4 See'));
+      expect(citations.targets.map((c) => c.verse), [1, 3, 4]);
+    },
+  );
+
   testWidgets('plain native text and citation preview retain selected Bible', (
     WidgetTester tester,
   ) async {
@@ -518,8 +666,8 @@ void main() {
     );
     expect(find.text('Second comment for the same verse.'), findsOneWidget);
     expect(find.text('Chapter introduction.'), findsNothing);
-    await tester.ensureVisible(find.text('Gen. 1:1–2'));
-    await tester.tap(find.text('Gen. 1:1–2'));
+    await tester.ensureVisible(find.text('Genesis 1:1-2'));
+    await tester.tap(find.text('Genesis 1:1-2'));
     expect(request, isA<StructuredReferenceRequest>());
     expect(request!.translation, 'other');
     expect(request!.sourceLabel, 'Genesis 1:1-2');
@@ -535,7 +683,12 @@ void main() {
     await tester.tap(find.text('Chapter introduction').first);
     await tester.pumpAndSettle();
     expect(find.text('Chapter introduction.'), findsOneWidget);
-    await tester.ensureVisible(find.text('Book introduction').first);
+    await tester.scrollUntilVisible(
+      find.text('Book introduction'),
+      -100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Book introduction').first);
     await tester.pumpAndSettle();
     expect(controller.introduction!.chapter, 0);
@@ -659,7 +812,25 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.ensureVisible(find.text('Gen. 1:1–2'));
+      final name = tester.renderObject<RenderParagraph>(
+        find.text('Fixture Commentary (en)'),
+      );
+      // A dense dropdown can clip the selected name without reporting overflow.
+      final natural = TextPainter(
+        text: name.text,
+        textDirection: name.textDirection,
+        textScaler: name.textScaler,
+      )..layout(maxWidth: name.size.width);
+      addTearDown(natural.dispose);
+      expect(natural.computeLineMetrics().length, greaterThan(1));
+      expect(name.size.height, greaterThanOrEqualTo(natural.height - 0.01));
+      await tester.scrollUntilVisible(
+        find.text('Genesis 1:1-2'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Genesis 1:1-2').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       expect(find.byType(SelectableText), findsWidgets);
     },

@@ -58,6 +58,7 @@ class ScriptureVerseText extends StatelessWidget {
       groups: groups,
       emphasis: emphasis,
       showSourceStyles: showSourceStyles,
+      interactive: onWordTap != null,
       includeWholeVerse: includeWholeVerse,
     );
     return NativeScriptureText(
@@ -95,6 +96,7 @@ TextSpan scriptureVerseSpan({
   List<MarkingGroup> groups = const <MarkingGroup>[],
   List<ScriptureTextEmphasis> emphasis = const <ScriptureTextEmphasis>[],
   bool showSourceStyles = true,
+  bool interactive = false,
   bool includeWholeVerse = true,
 }) {
   final ColorScheme colors = Theme.of(context).colorScheme;
@@ -114,6 +116,9 @@ TextSpan scriptureVerseSpan({
       for (final ScriptureTextSegment segment in segments)
         TextSpan(
           text: segment.text,
+          mouseCursor: interactive
+              ? SystemMouseCursors.click
+              : MouseCursor.defer,
           style: TextStyle(
             fontStyle: segment.sourceStyle.italic ? FontStyle.italic : null,
             color: segment.sourceStyle.jesusWords
@@ -121,9 +126,9 @@ TextSpan scriptureVerseSpan({
                       ? const Color(0xffffa8a8)
                       : const Color(0xffa31524))
                 : null,
-            fontWeight:
-                segment.sourceStyle.bold || segment.sourceStyle.divineName
-                ? FontWeight.w600
+            fontWeight: segment.sourceStyle.bold ? FontWeight.bold : null,
+            fontFeatures: segment.sourceStyle.divineName
+                ? const [FontFeature.enable('smcp')]
                 : null,
             backgroundColor: segment.markingGroup == null
                 ? null

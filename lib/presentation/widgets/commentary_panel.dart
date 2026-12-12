@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../application/commentary_controller.dart';
@@ -7,8 +8,8 @@ import '../../core/ui_strings.dart';
 import '../../domain/models/commentary.dart';
 import '../../domain/models/reference.dart';
 import '../../domain/models/service_envelopes.dart';
-import '../../domain/models/study_citation.dart';
 import '../../domain/models/study_context.dart';
+import '../../services/commentary_citations.dart';
 import 'study_offline_status.dart';
 
 /// Plain native study text. The injected preview action reuses the reader's
@@ -70,77 +71,72 @@ final class _CommentaryPanelState extends State<CommentaryPanel> {
     builder: (BuildContext context, Widget? child) {
       final CommentaryController controller = widget.controller;
       final CommentaryMetadata? metadata = controller.metadata;
-      return SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            StudyOfflineStatus(
-              installed: controller.selectedModule == null
-                  ? null
-                  : controller.isInstalled,
-            ),
-            Text(
-              widget.context.label,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 12),
-            if (controller.modules.isNotEmpty)
-              DropdownButtonFormField<String>(
-                key: ValueKey<String>(
-                  'commentary-module-${controller.selectedModule?.id ?? 'none'}',
-                ),
-                initialValue: controller.selectedModule?.id,
-                isExpanded: true,
-                itemHeight: null,
-                decoration: InputDecoration(
-                  labelText: UiStrings.of(context).text('Commentary resource'),
-                  border: OutlineInputBorder(),
-                ),
-                hint: Text(UiStrings.of(context).text('Choose a commentary')),
-                items: controller.modules
-                    .map(
-                      (CommentaryModule module) => DropdownMenuItem<String>(
-                        value: module.id,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            '${module.name} · ${module.language}',
-                            maxLines: 3,
+      final controls = Material(
+        color: Theme.of(context).colorScheme.surface,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (controller.modules.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  key: ValueKey<String>(
+                    'commentary-module-${controller.selectedModule?.id ?? 'none'}',
+                  ),
+                  initialValue: controller.selectedModule?.id,
+                  isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
+                  selectedItemBuilder: (context) => [
+                    // The dropdown sizes its stack to the tallest child. Only
+                    // the active name should reserve space above the text.
+                    for (final module in controller.modules)
+                      if (module.id == controller.selectedModule?.id)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text('${module.name} (${module.language})'),
+                        )
+                      else
+                        const SizedBox.shrink(),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: UiStrings.of(
+                      context,
+                    ).text('Commentary resource'),
+                    border: OutlineInputBorder(),
+                  ),
+                  hint: Text(UiStrings.of(context).text('Choose a commentary')),
+                  items: controller.modules
+                      .map(
+                        (CommentaryModule module) => DropdownMenuItem<String>(
+                          value: module.id,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Text('${module.name} (${module.language})'),
                           ),
                         ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (String? id) {
-                  if (id != null) unawaited(controller.selectModule(id));
-                },
-              ),
-            if (controller.canSelectVerse) ...<Widget>[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  ChoiceChip(
-                    materialTapTargetSize: MaterialTapTargetSize.padded,
-                    label: Text(
-                      UiStrings.of(context).text('Verse {verse}', {
-                        'verse': widget.context.verseNumber!,
-                      }),
-                    ),
-                    selected: controller.verseMode,
-                    onSelected: (_) => controller.setVerseMode(true),
-                  ),
-                  ChoiceChip(
-                    materialTapTargetSize: MaterialTapTargetSize.padded,
-                    label: Text(UiStrings.of(context).text('Whole chapter')),
-                    selected: !controller.verseMode,
-                    onSelected: (_) => controller.setVerseMode(false),
-                  ),
-                ],
-              ),
+                      )
+                      .toList(),
+                  onChanged: (String? id) {
+                    if (id != null) unawaited(controller.selectModule(id));
+                  },
+                ),
+              if (controller.canSelectVerse)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(UiStrings.of(context).text('Whole chapter')),
+                  value: !controller.verseMode,
+                  onChanged: (value) => controller.setVerseMode(value != true),
+                ),
             ],
+          ),
+        ),
+      );
+      final body = SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        sliver: SliverList.list(
+          children: [
             if (controller.selectedModule != null &&
                 !controller.isCompatible(
                   controller.selectedModule!,
@@ -237,40 +233,75 @@ final class _CommentaryPanelState extends State<CommentaryPanel> {
                   language: metadata?.language ?? widget.context.language,
                   onPreviewReference: widget.onPreviewReference,
                 ),
-            if (metadata != null) ...<Widget>[
-              const Divider(height: 32),
-              Text(
-                UiStrings.of(context).text('Source: {name} · {language}', {
-                  'name': metadata.name,
-                  'language': metadata.language,
-                }),
-                style: Theme.of(context).textTheme.titleSmall,
+            if (metadata != null)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                title: Text('${metadata.license} · ${metadata.language}'),
+                children: [
+                  StudyOfflineStatus(installed: controller.isInstalled),
+                  Text(
+                    UiStrings.of(context).text('Source: {name} · {language}', {
+                      'name': metadata.name,
+                      'language': metadata.language,
+                    }),
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    '${metadata.sourceName}\n${metadata.sourceModuleUrl}\n${metadata.license}${metadata.copyright.isEmpty ? '' : '\n${metadata.copyright}'}',
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    UiStrings.of(context).text(
+                      'Citations were resolved by {api} ({versification}). Preview requests use {bible}; availability and versification may differ.',
+                      {
+                        'api': metadata.references.api,
+                        'versification': metadata.references.versification,
+                        'bible':
+                            widget.context.translationName ??
+                            widget.context.translation.toUpperCase(),
+                      },
+                    ),
+                  ),
+                  if (metadata.about.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: SelectableText(metadata.about),
+                    ),
+                ],
               ),
-              const SizedBox(height: 8),
-              SelectableText(
-                '${metadata.sourceName}\n${metadata.sourceModuleUrl}\n${metadata.license}${metadata.copyright.isEmpty ? '' : '\n${metadata.copyright}'}',
-              ),
-              const SizedBox(height: 8),
-              Text(
-                UiStrings.of(context).text(
-                  'Citations were resolved by {api} ({versification}). Preview requests use {bible}; availability and versification may differ.',
-                  {
-                    'api': metadata.references.api,
-                    'versification': metadata.references.versification,
-                    'bible':
-                        widget.context.translationName ??
-                        widget.context.translation.toUpperCase(),
-                  },
-                ),
-              ),
-              if (metadata.about.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: SelectableText(metadata.about),
-                ),
-            ],
           ],
         ),
+      );
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          // Keep the current resource in view on ordinary screens. Let controls
+          // scroll with the entries when the keyboard or large text needs space.
+          final pin =
+              constraints.maxHeight >= 360 &&
+              constraints.maxWidth >= 350 &&
+              MediaQuery.textScalerOf(context).scale(16) <= 24;
+          final entries = CustomScrollView(
+            key: ValueKey((
+              widget.context,
+              controller.selectedModule?.id,
+              controller.verseMode,
+            )),
+            slivers: [
+              if (!pin) SliverToBoxAdapter(child: controls),
+              body,
+            ],
+          );
+          if (!pin) return entries;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              controls,
+              Expanded(child: entries),
+            ],
+          );
+        },
       );
     },
   );
@@ -310,69 +341,139 @@ final class _Quotation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final List<StudyCitation> citations = <StudyCitation>[];
-    final Set<String> seen = <String>{};
-    for (final CommentaryEntry entry in quotation.entries) {
-      for (final StudyCitation citation in entry.references) {
-        final String key =
-            '${citation.reference}|${citation.osis}|${citation.book}|${citation.chapter}|${citation.verse}|${citation.verses.join(',')}';
-        if (seen.add(key)) citations.add(citation);
-      }
-    }
+    final citations = CommentaryCitations(
+      quotation.entries.expand((entry) => entry.references),
+    );
     final bool rtl = <String>{
       'ar',
       'he',
       'fa',
       'ur',
     }.contains(language.toLowerCase().split('-').first);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          for (final CommentaryEntry entry in quotation.entries)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final entry in quotation.entries)
+          Semantics(
+            header: true,
+            child: Tooltip(
+              message: entry.osis ?? '',
+              excludeFromSemantics: true,
               child: Text(
-                '${_coverage(context, entry)}${entry.osis == null ? '' : ' · ${entry.osis}'}',
-                style: Theme.of(context).textTheme.labelLarge,
+                _coverage(context, entry),
+                semanticsLabel: _coverage(context, entry, includeChapter: true),
+                style: theme.textTheme.titleSmall,
               ),
             ),
-          const SizedBox(height: 4),
-          SelectableText(
-            quotation.text,
-            textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
           ),
-          if (citations.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: citations
-                  .map(
-                    (StudyCitation citation) => OutlinedButton(
-                      onPressed: citation.isScripture
-                          ? () => unawaited(
-                              onPreviewReference(
-                                citation.requestFor(studyContext),
-                              ),
-                            )
-                          : null,
-                      child: Text(citation.text ?? citation.reference),
+        const SizedBox(height: 8),
+        _CommentaryText(
+          text: quotation.text,
+          direction: rtl ? TextDirection.rtl : TextDirection.ltr,
+          links: citations.links(quotation.text, studyContext),
+          onPreviewReference: onPreviewReference,
+        ),
+        // Also offer each exact passage as a keyboard-accessible touch target.
+        if (citations.targets.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final citation in citations.targets)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    backgroundColor: theme.colorScheme.surfaceContainerLow,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
                     ),
-                  )
-                  .toList(),
-            ),
-            if (citations.any(
-              (StudyCitation citation) => !citation.isScripture,
-            ))
-              Text(
-                UiStrings.of(context).text(
-                  'An introduction citation has no Scripture verse to preview.',
+                  ),
+                  onPressed: citation.isScripture
+                      ? () => unawaited(
+                          onPreviewReference(citation.requestFor(studyContext)),
+                        )
+                      : null,
+                  child: Text(citation.reference),
                 ),
+            ],
+          ),
+          if (citations.targets.any((citation) => !citation.isScripture))
+            Text(
+              UiStrings.of(context).text(
+                'An introduction citation has no Scripture verse to preview.',
               ),
-          ],
+            ),
         ],
+        const Divider(height: 32),
+      ],
+    );
+  }
+}
+
+/// Preserve the source paragraphs and native selection, including across links.
+class _CommentaryText extends StatefulWidget {
+  const _CommentaryText({
+    required this.text,
+    required this.direction,
+    required this.links,
+    required this.onPreviewReference,
+  });
+  final String text;
+  final TextDirection direction;
+  final Iterable<({int start, int end, ReferenceRequest request})> links;
+  final Future<void> Function(ReferenceRequest) onPreviewReference;
+
+  @override
+  State<_CommentaryText> createState() => _CommentaryTextState();
+}
+
+class _CommentaryTextState extends State<_CommentaryText> {
+  final _taps = <TapGestureRecognizer>[];
+
+  @override
+  void dispose() {
+    for (final tap in _taps) {
+      tap.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final spans = <TextSpan>[];
+    var offset = 0;
+    var used = 0;
+    for (final link in widget.links) {
+      if (offset < link.start) {
+        spans.add(TextSpan(text: widget.text.substring(offset, link.start)));
+      }
+      if (_taps.length == used) _taps.add(TapGestureRecognizer());
+      final tap = _taps[used++];
+      tap.onTap = () => unawaited(widget.onPreviewReference(link.request));
+      spans.add(
+        TextSpan(
+          text: widget.text.substring(link.start, link.end),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.primary,
+            decoration: TextDecoration.underline,
+          ),
+          recognizer: tap,
+          semanticsLabel: link.request.label,
+        ),
+      );
+      offset = link.end;
+    }
+    while (_taps.length > used) {
+      _taps.removeLast().dispose();
+    }
+    if (spans.isEmpty) {
+      return SelectableText(widget.text, textDirection: widget.direction);
+    }
+    spans.add(TextSpan(text: widget.text.substring(offset)));
+    return SelectionArea(
+      child: Text.rich(
+        TextSpan(children: spans),
+        textDirection: widget.direction,
       ),
     );
   }
@@ -408,15 +509,22 @@ final class _Introduction extends StatelessWidget {
   );
 }
 
-String _coverage(BuildContext context, CommentaryEntry entry) {
+String _coverage(
+  BuildContext context,
+  CommentaryEntry entry, {
+  bool includeChapter = false,
+}) {
   final ui = UiStrings.of(context);
   if (entry.chapter == 0) return ui.text('Book introduction');
   if (entry.verse == 0) return ui.text('Chapter introduction');
   final verses = entry.verses.isEmpty ? [entry.verse] : entry.verses;
+  if (!includeChapter && verses.length == 1) {
+    return ui.text('Verse {verse}', {'verse': verses.single});
+  }
   return verses.length == 1
       ? ui.text('Chapter {chapter} · verse {verses}', {
           'chapter': entry.chapter,
-          'verses': verses.join(', '),
+          'verses': verses.single,
         })
       : ui.text('Chapter {chapter} · verses {verses}', {
           'chapter': entry.chapter,

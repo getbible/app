@@ -76,6 +76,11 @@ text ranges. Personal selected-text markings retain their original UTF-16
 code-unit offsets and quote; a quote mismatch after a source revision stays
 saved without coloring unrelated text.
 
+Tap a word to study it. In KJV Psalms 39:4, **LORD** stays in the verse with
+its dictionary information attached. **Source text styles** also controls the
+expandable notes for footnotes, references and source words that cannot be
+placed safely. Hiding these details keeps word lookup available.
+
 The verification icon toggles a compact explanation beneath the chapter header.
 It distinguishes verified Scripture from an offline copy whose current hash
 could not be checked, and links to the [Bible API documentation](https://getbible.net/api/bible/).
@@ -122,11 +127,13 @@ from confirmed definitions. The chooser contains only dictionaries with a
 confirmed definition for the current lookup, including related-entry navigation.
 Strong's identifiers are actionable and repeated definitions remain visible.
 The full dictionary catalogue remains available through the unbound browser.
-Commentary uses published book/chapter coverage and
-retains ranged and introduction entries. Resource choices display their actual
-source language; unavailable coverage has an explicit state. Dictionary,
-commentary, topic and notebook citations reuse the same selected-Bible Query
-preview and do not navigate the reader until Open is chosen.
+
+**Commentaries** shows the active resource and language. Opening from a word
+or verse shows entries covering that verse, including ranges that start earlier.
+Choose **Whole chapter** to read the other entries in order. Tap an underlined
+citation group to preview it together, or choose a named passage below the
+text. Closing the preview returns to Study. **Open in reader** takes you to
+the selected verse in your current Bible.
 
 Each verse has a direct bookmark icon. Its scrollable menu shows linked topics;
 **Add another topic** expands a searchable list and adds a membership without
@@ -182,6 +189,12 @@ Default resources are acquired again on the next startup/use. The complete
 Bookmarks v1 dataset is a separate manual download and stays removed until
 requested again. Topic choices use API metadata or its saved copy, never a
 hardcoded list; downloading public content does not assign topics to verses.
+
+The Flutter app reads directly from getBible APIs. You can use it without
+loading the React website. The reader saves eligible chapters as you read.
+Online reference previews and Study responses can be reused in memory during
+the session. For offline use after a restart, check **Downloads & storage**
+for the installed Bible and Study resources you need.
 
 Installed Bibles serve the reader and supported reference previews locally.
 Search prefers **Installed** when the selected Bible is fully available locally;

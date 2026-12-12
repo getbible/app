@@ -793,6 +793,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (_previewOpen) return;
     final AppState state = context.read<AppState>();
     final FocusNode? previousFocus = FocusManager.instance.primaryFocus;
+    final studyRoute = _contextualStudy ? _compactStudyRoute : null;
+    Passage? opened;
     final ReferencePreviewController controller = ReferencePreviewController(
       lookup: state.referenceLookup,
     );
@@ -837,12 +839,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
           }
           await _scrollToVerse(selected.verse);
           if (!ownsNavigation() || state.passage != selected) return;
+          opened = selected;
         },
       );
     } finally {
       controller.dispose();
       _previewOpen = false;
-      if (mounted && previousFocus?.context != null) {
+      // The preview pops itself first. Only a successful Open should also
+      // uncover the reader. Personal tools can still own an insertion dialog.
+      if (mounted && opened == state.passage && studyRoute?.isCurrent == true) {
+        studyRoute!.navigator?.pop();
+      } else if (mounted && previousFocus?.context != null) {
         previousFocus!.requestFocus();
       }
     }
@@ -1865,7 +1872,9 @@ class _ParagraphReader extends StatelessWidget {
           .where((item) => item.verse == verse.verse)
           .firstOrNull;
       final editing = editingNote == verse.verse;
-      final hasAnnotations = verseSourceAnnotations(verse).isNotEmpty;
+      final hasAnnotations =
+          state.preferences.showSourceStyles &&
+          verseSourceAnnotations(verse).isNotEmpty;
       if (note == null && !editing && !hasAnnotations) continue;
       children.add(_paragraph(context, pending));
       pending = [];
@@ -1904,6 +1913,7 @@ class _ParagraphReader extends StatelessWidget {
   Widget _paragraph(BuildContext context, List<Verse> verses) {
     final Passage origin = state.passage;
     final String bookName = state.current!.bookName;
+    final actions = ScriptureStudyActions.maybeOf(context);
     final ScriptureParagraphTextMap mapping = ScriptureParagraphTextMap(
       verses,
       versePrefix: (_) => '\uFFFC',
@@ -1950,10 +1960,9 @@ class _ParagraphReader extends StatelessWidget {
           markings: state.markings,
           groups: state.groups,
           showSourceStyles: state.preferences.showSourceStyles,
+          interactive: actions != null,
           emphasis:
-              ScriptureStudyActions.maybeOf(
-                context,
-              )?.emphasisFor?.call(verse) ??
+              actions?.emphasisFor?.call(verse) ??
               const <ScriptureTextEmphasis>[],
         ),
       );
@@ -1984,7 +1993,7 @@ class _ParagraphReader extends StatelessWidget {
             children: content,
           ),
           mapping: mapping,
-          onWordTap: ScriptureStudyActions.maybeOf(context)?.onWord,
+          onWordTap: actions?.onWord,
           contextMenuBuilder: (BuildContext context, EditableTextState editable) {
             final TextSelection selection = editable.textEditingValue.selection;
             final List<ScriptureVerseSelection> ranges = mapping.selections(
@@ -2207,12 +2216,13 @@ class _VerseLine extends StatelessWidget {
                   ),
                 ],
               ),
-              ScriptureSourceAnnotations(
-                verse: verse,
-                onReference: ScriptureStudyActions.maybeOf(
-                  context,
-                )?.onReference,
-              ),
+              if (state.preferences.showSourceStyles)
+                ScriptureSourceAnnotations(
+                  verse: verse,
+                  onReference: ScriptureStudyActions.maybeOf(
+                    context,
+                  )?.onReference,
+                ),
               if (editing)
                 _InlineNoteEditor(
                   state: state,

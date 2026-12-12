@@ -43,7 +43,7 @@ Paths in the reference column refer to `getbible/app.getbible.life`.
 | Topic identity and reconciliation | `lib/shared-bookmarks.ts`, `lib/bookmark-storage.ts` | Public choices use Bookmarks v1 metadata or its saved copy, never hardcoded topic lists. Repository transactions reconcile source identity or unambiguous names/aliases/locales; ambiguous independent private groups remain private. |
 | Memberships and provenance | `lib/markings.ts`, `BookmarkMenu.tsx` | Direct verse action, clickable memberships and searchable scrollable Add another topic picker; additive assignment and scoped personal/global removal. All topics and Back to verse retain the originating reader position. |
 | Topic Scripture | `lib/scripture-api.ts`, topic views and maintainer screenshots | `TopicVerseLoader` and `TopicVerseList` resolve coordinates through shared installed/Query lookup, with bounded pages/concurrency/cache, independent errors and cancellation. Display text never replaces saved quotations. |
-| Verification and licensing | Reader verification and licensing views, maintainer screenshots | Inline dismissible verification explanation below the chapter header; licensing footer uses approved book artwork, slogan and documentation attribution. Destinations come from `ProductIdentity`. |
+| Verification and licensing | Reader verification and licensing views, maintainer screenshots | The verification explanation opens below the toolbar. The translation picker includes the license, source, history when supplied, book artwork and documentation attribution. Destinations come from `ProductIdentity`. |
 | Canonical notes | `lib/notes.ts`, `app/page.tsx` | `VerseNote`, annotation repository, inline reader editor. |
 | Rich source annotations | `lib/annotations.ts`, `ScriptureText.tsx` | `ScriptureTextMap`/composer, `SourceAnnotations` and native selectable Scripture; source notes/citations below verses/paragraphs, unlocated lexical metadata and red Jesus quotations. |
 | Reader restoration and URLs | `lib/reader-state.ts`, `app/page.tsx` | `ReaderRouter`, `NativeReaderLinks`, `AppState` and persistent reader page; exact visible-verse restoration, friendly URLs/history, custom-scheme platform activation and draft-aware navigation. Verified HTTPS associations require external domain/team setup. |
@@ -53,25 +53,20 @@ Paths in the reference column refer to `getbible/app.getbible.life`.
 
 ## Maintainer-directed passage navigation
 
-On 12 October 2026, the React reference was inspected at
-`555008554d46e174dfdfb41e3bdc578d2a62a66e`, specifically `app/page.tsx`'s
-`topbar`, reader drawer and `mobile-navigation`. It still combines translation,
-book and chapter dropdowns with reader options. The requested mini-app screenshot
-workflow deliberately supersedes that presentation for the Flutter targets.
+Source comparison on 12 December 2026 used [React commit 5550085](https://github.com/getbible/app.getbible.life/tree/555008554d46e174dfdfb41e3bdc578d2a62a66e),
+`app/page.tsx` and `app/globals.css`. The [approved native layout](READER_ALIGNMENT.md#responsive-passage-navigation-12-december-2026)
+keeps the following deliberate differences.
 
-`ReaderPassagePicker` now provides searchable book and chapter grids, while
-`ReaderTranslationPicker` independently previews a translation's source details
-before explicit activation. `ReaderScreen` uses left-positioned navigation with
-adaptive sheets/dialogs and retains settings in the drawer. Both operate through
-the existing typed repositories and guarded `AppState.loadPassage`; browsing does
-not change private data, reader position or automatic Bible acquisition. Partial
-translations prompt for an available passage instead of silently substituting
-one. Existing reference preview moves to its own heading icon. The reference
-React repository itself is not changed by this native navigation increment.
+| React reader | Native Flutter reader |
+|---|---|
+| Sticky top bar with adjacent chapter arrows, fixed bottom navigation on phones | Arrows flank the passage selector. Scrolling moves them into separate desktop margins or leaves one slim navigation row above the text on phones. |
+| Drawer selectors for translation, book and chapter, with translation information in the passage footer | The selector beside Search opens `ReaderTranslationPicker` with details and licensing. `ReaderPassagePicker` opens the book and chapter grids. The drawer retains settings. The footer retains only the reader and maintenance credits. |
+| Saves the first visible verse separately from the route and shows the chapter name | The passage label also tracks the visible verse independently of an explicit verse selection. |
 
-The focused picker, composed reader and inline-draft regressions are documented
-in [Testing](TESTING.md). Native platform compilation, real touch/screen-reader
-behavior and physical-device QA remain separate gates from widget coverage.
+Browsing either picker leaves the passage, private data and offline acquisition
+unchanged. Explicit Open uses the existing guarded `AppState.loadPassage`.
+Partial translations prompt for an available passage. Device verification
+uses the [reader checks](TESTING.md#responsive-reader-navigation).
 
 ## Bookmark preservation rules
 

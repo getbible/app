@@ -28,20 +28,19 @@ import 'boundary_turn_controller.dart';
 import 'widgets/bookmark_assignment_menu.dart';
 import 'widgets/commentary_panel.dart';
 import 'widgets/dictionary_panel.dart';
-import 'widgets/infrastructure_credit.dart';
 import 'widgets/keyboard_inset_padding.dart';
 import 'widgets/my_annotations_panel.dart';
 import 'widgets/native_scripture_text.dart';
 import 'widgets/notes_panel.dart';
 import 'widgets/offline_setup_panel.dart';
 import 'widgets/portability_panel.dart';
+import 'widgets/reader_navigation.dart';
 import 'widgets/reader_passage_picker.dart';
 import 'widgets/reader_translation_picker.dart';
 import 'widgets/reference_preview.dart';
 import 'widgets/scripture_editorial.dart';
 import 'widgets/scripture_paragraph_selection.dart';
 import 'widgets/scripture_study_actions.dart';
-import 'widgets/scripture_verification_badge.dart';
 import 'widgets/scripture_verse_text.dart';
 import 'widgets/search_panel.dart';
 import 'widgets/source_annotations.dart';
@@ -61,6 +60,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
   final GlobalKey _viewportKey = GlobalKey();
   final ScrollController _scrollController = ScrollController();
   final Map<int, GlobalKey> _verseKeys = <int, GlobalKey>{};
+  // Paragraphs use inline number and bookmark anchors. Their combined span
+  // includes wrapped lines even after the number scrolls off the top.
+  final Map<int, GlobalKey> _paragraphEnds = <int, GlobalKey>{};
+  final ValueNotifier<int?> _visibleVerse = ValueNotifier(null);
+  bool _positionPending = false;
+  double _chromeAnchor = 0;
   final BoundaryTurnController _boundaryTurns = BoundaryTurnController();
   bool _boundaryRecordedForGesture = false;
   bool _showChrome = true;
@@ -97,9 +102,65 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   void _updateChrome() {
-    final bool next =
-        !_scrollController.hasClients || _scrollController.offset < 56;
-    if (next != _showChrome && mounted) setState(() => _showChrome = next);
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final offset = position.pixels.clamp(0.0, position.maxScrollExtent);
+    // Measure from the latest change of direction. Small wheel movements can
+    // add up, but a jitter or a bounce at the end cannot toggle the header.
+    if (_showChrome && offset < _chromeAnchor ||
+        !_showChrome && offset > _chromeAnchor) {
+      _chromeAnchor = offset;
+    }
+    if (_showChrome &&
+        offset >= 56 &&
+        offset - _chromeAnchor >= 32 &&
+        position.maxScrollExtent > 128) {
+      _chromeAnchor = offset;
+      setState(() => _showChrome = false);
+    } else if (!_showChrome && (offset <= 0 || _chromeAnchor - offset >= 14)) {
+      _chromeAnchor = offset;
+      setState(() => _showChrome = true);
+    }
+    _queueVisibleVerse();
+  }
+
+  void _queueVisibleVerse() {
+    if (_positionPending) return;
+    _positionPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _positionPending = false;
+      if (!mounted || !_scrollController.hasClients) return;
+      // Resizing a window can make the entire chapter fit. Keep its controls
+      // reachable even when there is no longer a way to scroll back up.
+      if (!_showChrome && _scrollController.position.maxScrollExtent <= 0) {
+        _chromeAnchor = 0;
+        setState(() => _showChrome = true);
+      }
+      _visibleVerse.value = _scrollController.offset <= 0
+          ? null
+          : _firstVisibleVerse();
+    });
+  }
+
+  int? _firstVisibleVerse() {
+    final viewport = _viewportKey.currentContext?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.attached) return null;
+    final bounds = viewport.localToGlobal(Offset.zero) & viewport.size;
+    for (final verse in _owner?.current?.verses ?? const <Verse>[]) {
+      final start = _verseKeys[verse.verse]?.currentContext?.findRenderObject();
+      if (start is! RenderBox || !start.attached) continue;
+      final top = start.localToGlobal(Offset.zero).dy;
+      if (top >= bounds.bottom) break;
+      if (top + start.size.height > bounds.top) return verse.verse;
+      final end = _paragraphEnds[verse.verse]?.currentContext
+          ?.findRenderObject();
+      if (end is RenderBox &&
+          end.attached &&
+          end.localToGlobal(Offset.zero).dy + end.size.height > bounds.top) {
+        return verse.verse;
+      }
+    }
+    return null;
   }
 
   @override
@@ -109,6 +170,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _noteSession?.controller.dispose();
     _readerFocus.dispose();
     _studyRevision.dispose();
+    _visibleVerse.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -121,12 +183,26 @@ class _ReaderScreenState extends State<ReaderScreen> {
         !state.loading &&
         (_restoredPassage != state.passage ||
             !identical(_restoredChapter, state.current))) {
-      _restoredPassage = state.passage;
-      _restoredChapter = state.current;
+      final passage = state.passage;
+      final chapter = state.current;
+      final changedChapter = passage.key != _restoredPassage?.key;
+      _restoredPassage = passage;
+      _restoredChapter = chapter;
+      _positionTimer?.cancel();
+      _userScrolled = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && state.passage == _restoredPassage) {
-          unawaited(_scrollToVerse(state.passage.verse));
+        if (!mounted ||
+            state.passage != passage ||
+            !identical(state.current, chapter)) {
+          return;
         }
+        if (changedChapter &&
+            _scrollController.hasClients &&
+            _scrollController.offset != 0) {
+          _scrollController.jumpTo(0);
+        }
+        _queueVisibleVerse();
+        unawaited(_scrollToVerse(passage.verse));
       });
     }
     return PopScope<void>(
@@ -149,17 +225,76 @@ class _ReaderScreenState extends State<ReaderScreen> {
           navigationEnabled: _editingNote == null && !_openingDaily,
         ),
 
-        appBar: _showChrome
-            ? _ReaderAppBar(
-                state: state,
-                onMenu: () => _scaffoldKey.currentState?.openDrawer(),
-                onStudy: () => _openStudy(),
-                onSearch: () => _showSearch(context, state),
-                onHome: () => unawaited(_openDaily(state)),
-                onMarkdown: () => _showMarkdown(context, state),
-              )
-            : null,
-        body: SafeArea(child: _body(context, state)),
+        body: SafeArea(
+          child: Focus(
+            canRequestFocus: false,
+            onKeyEvent: (_, event) {
+              if (!_showChrome &&
+                  event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.tab) {
+                _chromeAnchor = _scrollController.hasClients
+                    ? _scrollController.offset
+                    : 0;
+                setState(() => _showChrome = true);
+              }
+              return KeyEventResult.ignored;
+            },
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                final enabled = _navigationEnabled(state);
+                final margins = bounds.maxWidth > ReaderNavigation.compactWidth;
+                void turn(int direction) => unawaited(_turn(state, direction));
+                Widget margin(bool previous) => SizedBox(
+                  width: ReaderNavigation.margin,
+                  child: _showChrome
+                      ? null
+                      : Center(
+                          child: ChapterTurnButton(
+                            state: state,
+                            previous: previous,
+                            onTurn: enabled ? turn : null,
+                            inMargin: true,
+                          ),
+                        ),
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ReaderNavigation(
+                      state: state,
+                      expanded: _showChrome,
+                      visibleVerse: _visibleVerse,
+                      onMenu: () => _scaffoldKey.currentState?.openDrawer(),
+                      onStudy: () => _openStudy(),
+                      onSearch: () => _showSearch(context, state),
+                      onHome: () => unawaited(_openDaily(state)),
+                      onMarkdown: () => _showMarkdown(context, state),
+                      onPreview: () => _showReferencePreview(),
+                      onPassage: enabled
+                          ? () => unawaited(_showPassagePicker(state))
+                          : null,
+                      onTranslation: enabled
+                          ? () => unawaited(_showTranslationPicker(state))
+                          : null,
+                      onTurn: enabled ? turn : null,
+                    ),
+                    Expanded(
+                      child: Row(
+                        textDirection: TextDirection.ltr,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (margins) margin(true),
+                          Expanded(child: _body(context, state)),
+                          if (margins) margin(false),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -177,142 +312,128 @@ class _ReaderScreenState extends State<ReaderScreen> {
         : TextDirection.ltr;
     return Directionality(
       textDirection: direction,
-      child: Stack(
+      child: Column(
         children: <Widget>[
-          Column(
-            children: <Widget>[
-              if (_showChrome)
-                _ChapterHeading(
-                  key: ValueKey(chapter.name),
-                  state: state,
-                  onPreview: () => _showReferencePreview(),
-                  onPassage: _navigationEnabled(state)
-                      ? () => unawaited(_showPassagePicker(state))
-                      : null,
-                  onTranslation: _navigationEnabled(state)
-                      ? () => unawaited(_showTranslationPicker(state))
-                      : null,
-                  onTurn: (direction) => unawaited(_turn(state, direction)),
+          if (state.legacyScripture)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: Text(
+                UiStrings.of(context).text(
+                  'Saved legacy Scripture (API v2). Connect to refresh this passage from v3.',
                 ),
-              if (state.legacyScripture)
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                  child: Text(
-                    UiStrings.of(context).text(
-                      'Saved legacy Scripture (API v2). Connect to refresh this passage from v3.',
+              ),
+            ),
+          if (state.error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    state.error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
                     ),
                   ),
-                ),
-              if (state.error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 8,
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      onPressed: state.readerNavigationBlocked || state.loading
+                          ? null
+                          : () => unawaited(state.retryReading()),
+                      child: Text(UiStrings.of(context).text('Retry')),
+                    ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        state.error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton(
-                          onPressed:
-                              state.readerNavigationBlocked || state.loading
-                              ? null
-                              : () => unawaited(state.retryReading()),
-                          child: Text(UiStrings.of(context).text('Retry')),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              Expanded(
-                child: GestureDetector(
-                  key: _viewportKey,
-                  behavior: HitTestBehavior.translucent,
-                  onHorizontalDragEnd: (DragEndDetails details) {
-                    final double velocity = details.primaryVelocity ?? 0;
-                    if (velocity.abs() < 350) return;
-                    unawaited(_turn(state, velocity > 0 ? -1 : 1));
-                  },
-                  child: CallbackShortcuts(
-                    bindings: <ShortcutActivator, VoidCallback>{
-                      const SingleActivator(
-                        LogicalKeyboardKey.arrowLeft,
-                        alt: true,
-                      ): () =>
-                          unawaited(_turn(state, -1)),
-                      const SingleActivator(
-                        LogicalKeyboardKey.arrowRight,
-                        alt: true,
-                      ): () =>
-                          unawaited(_turn(state, 1)),
+                ],
+              ),
+            ),
+          Expanded(
+            child: GestureDetector(
+              key: _viewportKey,
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragEnd: (DragEndDetails details) {
+                final double velocity = details.primaryVelocity ?? 0;
+                if (velocity.abs() < 350) return;
+                unawaited(_turn(state, velocity > 0 ? -1 : 1));
+              },
+              child: CallbackShortcuts(
+                bindings: <ShortcutActivator, VoidCallback>{
+                  const SingleActivator(
+                    LogicalKeyboardKey.arrowLeft,
+                    alt: true,
+                  ): () =>
+                      unawaited(_turn(state, -1)),
+                  const SingleActivator(
+                    LogicalKeyboardKey.arrowRight,
+                    alt: true,
+                  ): () =>
+                      unawaited(_turn(state, 1)),
+                },
+                child: Focus(
+                  autofocus: true,
+                  focusNode: _readerFocus,
+                  child: NotificationListener<ScrollMetricsNotification>(
+                    onNotification: (notice) {
+                      if (notice.depth == 0) _queueVisibleVerse();
+                      return false;
                     },
-                    child: Focus(
-                      autofocus: true,
-                      focusNode: _readerFocus,
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: (ScrollNotification notice) =>
-                            _onScrollNotification(notice, state),
-                        child: ScriptureStudyActions(
-                          emphasisFor: (verse) =>
-                              identical(state.current, _arrivalChapter) &&
-                                  verse.verse == _arrivalVerse
-                              ? _arrivalEmphasis
-                              : (state.dailyVerses.contains(verse.verse) ||
-                                        state.passage.verse == verse.verse) &&
-                                    verse.text.isNotEmpty
-                              ? <ScriptureTextEmphasis>[
-                                  ScriptureTextEmphasis(
-                                    range: ScriptureTextRange(
-                                      0,
-                                      verse.text.length,
-                                    ),
-                                    quote: verse.text,
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: (ScrollNotification notice) =>
+                          _onScrollNotification(notice, state),
+                      child: ScriptureStudyActions(
+                        emphasisFor: (verse) =>
+                            identical(state.current, _arrivalChapter) &&
+                                verse.verse == _arrivalVerse
+                            ? _arrivalEmphasis
+                            : (state.dailyVerses.contains(verse.verse) ||
+                                      state.passage.verse == verse.verse) &&
+                                  verse.text.isNotEmpty
+                            ? <ScriptureTextEmphasis>[
+                                ScriptureTextEmphasis(
+                                  range: ScriptureTextRange(
+                                    0,
+                                    verse.text.length,
                                   ),
-                                ]
-                              : const <ScriptureTextEmphasis>[],
-                          onWord: (verse, range) => _openStudy(
-                            verse: verse,
-                            range: range,
-                            tab: StudyTab.dictionary,
+                                  quote: verse.text,
+                                ),
+                              ]
+                            : const <ScriptureTextEmphasis>[],
+                        onWord: (verse, range) => _openStudy(
+                          verse: verse,
+                          range: range,
+                          tab: StudyTab.dictionary,
+                        ),
+                        onSearch: (text) => unawaited(
+                          _showSearch(
+                            context,
+                            state,
+                            initialQuery: text,
+                            phrase: true,
                           ),
-                          onSearch: (text) => unawaited(
-                            _showSearch(
-                              context,
-                              state,
-                              initialQuery: text,
-                              phrase: true,
+                        ),
+                        onNote: (verse) => _editVerseNote(verse.verse),
+                        onBookmarks: _openBookmarks,
+                        onReference: (reference) => unawaited(
+                          _showReferencePreview(
+                            TextReferenceRequest(
+                              translation: state.passage.translation,
+                              reference: reference,
+                              translationName:
+                                  state.currentTranslation?.translation,
+                              translationDirection: state.current?.direction,
                             ),
                           ),
-                          onNote: (verse) => _editVerseNote(verse.verse),
-                          onBookmarks: _openBookmarks,
-                          onReference: (reference) => unawaited(
-                            _showReferencePreview(
-                              TextReferenceRequest(
-                                translation: state.passage.translation,
-                                reference: reference,
-                                translationName:
-                                    state.currentTranslation?.translation,
-                                translationDirection: state.current?.direction,
-                              ),
-                            ),
-                          ),
-                          child: _InlineNoteSessionScope(
-                            session: _noteSession,
-                            child: _ReaderBody(
-                              state: state,
-                              controller: _scrollController,
-                              verseKeys: _verseKeys,
-                              editingNote: _editingNote,
-                              onEditNote: _editVerseNote,
-                              onOpenVerseMenu: _showVerseMenu,
-                            ),
+                        ),
+                        child: _InlineNoteSessionScope(
+                          session: _noteSession,
+                          child: _ReaderBody(
+                            state: state,
+                            controller: _scrollController,
+                            verseKeys: _verseKeys,
+                            paragraphEnds: _paragraphEnds,
+                            editingNote: _editingNote,
+                            onEditNote: _editVerseNote,
+                            onOpenVerseMenu: _showVerseMenu,
                           ),
                         ),
                       ),
@@ -320,23 +441,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   ),
                 ),
               ),
-              if (_showChrome)
-                _MobileChapterNavigation(
-                  state: state,
-                  onTurn: _turn,
-                  onPassage: _navigationEnabled(state)
-                      ? () => unawaited(_showPassagePicker(state))
-                      : null,
-                ),
-            ],
+            ),
           ),
-          if (!_showChrome) _EdgeChapterNavigation(state: state, onTurn: _turn),
         ],
       ),
     );
   }
 
   bool _onScrollNotification(ScrollNotification notice, AppState state) {
+    if (notice.depth != 0) return false;
     if (notice is UserScrollNotification &&
         notice.direction != ScrollDirection.idle) {
       _userScrolled = true;
@@ -346,22 +459,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _positionTimer?.cancel();
       _positionTimer = Timer(const Duration(milliseconds: 250), () {
         if (!mounted || state.loading) return;
-        final viewport = _viewportKey.currentContext?.findRenderObject();
-        if (viewport is! RenderBox || !viewport.attached) return;
-        final bounds = viewport.localToGlobal(Offset.zero) & viewport.size;
-        for (final verse in state.current?.verses ?? const <Verse>[]) {
-          final target = _verseKeys[verse.verse]?.currentContext;
-          final render = target?.findRenderObject();
-          if (render is! RenderBox || !render.attached) continue;
-          final y = render.localToGlobal(Offset.zero).dy;
-          if (y + render.size.height > bounds.top && y < bounds.bottom) {
-            unawaited(
-              state
-                  .recordReadingPosition(verse.verse)
-                  .catchError((Object _) {}),
-            );
-            break;
-          }
+        final verse = _firstVisibleVerse();
+        if (verse != null) {
+          unawaited(
+            state.recordReadingPosition(verse).catchError((Object _) {}),
+          );
         }
       });
     }
@@ -1432,265 +1534,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 }
 
-class _ReaderAppBar extends StatelessWidget implements PreferredSizeWidget {
-  const _ReaderAppBar({
-    required this.state,
-    required this.onMenu,
-    required this.onStudy,
-    required this.onSearch,
-    required this.onHome,
-    required this.onMarkdown,
-  });
-
-  final AppState state;
-  final VoidCallback onMenu;
-  final VoidCallback onStudy;
-  final VoidCallback onSearch;
-  final VoidCallback onHome;
-  final VoidCallback onMarkdown;
-
-  @override
-  Size get preferredSize => const Size.fromHeight(62);
-
-  @override
-  Widget build(BuildContext context) {
-    final bool compact = MediaQuery.sizeOf(context).width <= 720;
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: AppBar(
-        toolbarHeight: 62,
-        leadingWidth: compact ? 104 : 56,
-        leading: Row(
-          textDirection: TextDirection.ltr,
-          children: [
-            IconButton(
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              tooltip: state.ui('readerOptions'),
-              onPressed: onMenu,
-              icon: const Icon(Icons.menu),
-            ),
-            if (compact)
-              IconButton(
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                tooltip: state.ui('searchThisTranslation'),
-                onPressed: onSearch,
-                icon: const Icon(Icons.search),
-              ),
-          ],
-        ),
-        titleSpacing: 4,
-        title: Row(
-          children: <Widget>[
-            if (!compact) ...[
-              Image.asset(
-                'assets/branding/getbible_app_icon.png',
-                width: 24,
-                height: 24,
-              ),
-              const SizedBox(width: 8),
-            ],
-            Flexible(
-              child: InkWell(
-                onTap: onHome,
-                borderRadius: BorderRadius.circular(6),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 2, vertical: 8),
-                  child: Text(
-                    UiStrings.of(context).text('getBible'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 20),
-                  ),
-                ),
-              ),
-            ),
-            if (!compact) ...<Widget>[
-              const SizedBox(width: 18),
-              Expanded(
-                flex: 2,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: onSearch,
-                  child: IgnorePointer(
-                    child: TextField(
-                      decoration: InputDecoration(
-                        hintText: UiStrings.of(context).text('Search'),
-                        hintTextDirection: state.ui.isRtl
-                            ? TextDirection.rtl
-                            : TextDirection.ltr,
-                        prefixIcon: Icon(Icons.search),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        actions: <Widget>[
-          IconButton(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            tooltip: state.ui('openAsMarkdown'),
-            onPressed: state.current?.verses.isNotEmpty == true
-                ? onMarkdown
-                : null,
-            icon: const Icon(Icons.menu_book_outlined),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 10),
-            child: compact
-                ? IconButton(
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    tooltip: state.ui('study'),
-                    onPressed: onStudy,
-                    icon: const Icon(Icons.school_outlined),
-                  )
-                : OutlinedButton(
-                    onPressed: onStudy,
-                    child: Text(state.ui('study')),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChapterHeading extends StatefulWidget {
-  const _ChapterHeading({
-    super.key,
-    required this.state,
-    required this.onPreview,
-    required this.onPassage,
-    required this.onTranslation,
-    required this.onTurn,
-  });
-
-  final AppState state;
-  final VoidCallback onPreview;
-  final VoidCallback? onPassage;
-  final VoidCallback? onTranslation;
-  final ValueChanged<int> onTurn;
-
-  @override
-  State<_ChapterHeading> createState() => _ChapterHeadingState();
-}
-
-class _ChapterHeadingState extends State<_ChapterHeading> {
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final state = widget.state;
-    final chapter = state.current!;
-    final ui = UiStrings.of(context);
-    return Directionality(
-      textDirection: ui.isRtl ? TextDirection.rtl : TextDirection.ltr,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                key: const ValueKey('reader-translation-selector'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  alignment: AlignmentDirectional.centerStart,
-                ),
-                onPressed: widget.onTranslation,
-                icon: const Icon(Icons.translate, size: 18),
-                label: Text(
-                  state.currentTranslation?.translation ?? chapter.translation,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-            child: Row(
-              // Keep the passage target physically left; source text retains
-              // its independent direction inside the control.
-              textDirection: TextDirection.ltr,
-              children: [
-                if (MediaQuery.sizeOf(context).width > 720) ...[
-                  IconButton(
-                    tooltip: state.ui('previousChapter'),
-                    onPressed: widget.onPassage != null && state.canGoPrevious
-                        ? () => widget.onTurn(-1)
-                        : null,
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  IconButton(
-                    tooltip: state.ui('nextChapter'),
-                    onPressed: widget.onPassage != null && state.canGoNext
-                        ? () => widget.onTurn(1)
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-                Expanded(
-                  child: TextButton(
-                    key: const ValueKey('reader-passage-selector'),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      alignment: Alignment.centerLeft,
-                    ),
-                    onPressed: widget.onPassage,
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            '${chapter.name}${state.passage.verse == null ? '' : ':${state.passage.verse}'} · ${chapter.abbreviation.toUpperCase()}',
-                            textDirection: chapter.isRtl
-                                ? TextDirection.rtl
-                                : TextDirection.ltr,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        const Icon(Icons.expand_more),
-                      ],
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: ui.text('Reference preview'),
-                  onPressed: widget.onPreview,
-                  icon: const Icon(Icons.find_in_page_outlined),
-                ),
-                ScriptureVerificationBadge(
-                  expanded: _expanded,
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  freshness: state.freshness ?? CacheFreshness.cachedUnverified,
-                ),
-              ],
-            ),
-          ),
-          if (_expanded)
-            ScriptureVerificationNotice(
-              freshness: state.freshness ?? CacheFreshness.cachedUnverified,
-              onClose: () => setState(() => _expanded = false),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class _ReaderBody extends StatelessWidget {
   const _ReaderBody({
     required this.state,
     required this.controller,
     required this.verseKeys,
+    required this.paragraphEnds,
     required this.editingNote,
     required this.onEditNote,
     required this.onOpenVerseMenu,
@@ -1699,6 +1548,7 @@ class _ReaderBody extends StatelessWidget {
   final AppState state;
   final ScrollController controller;
   final Map<int, GlobalKey> verseKeys;
+  final Map<int, GlobalKey> paragraphEnds;
   final int? editingNote;
   final ValueChanged<int?> onEditNote;
   final Future<void> Function(BuildContext, Verse, String) onOpenVerseMenu;
@@ -1728,6 +1578,7 @@ class _ReaderBody extends StatelessWidget {
                 state: state,
                 controller: controller,
                 verseKeys: verseKeys,
+                paragraphEnds: paragraphEnds,
                 editingNote: editingNote,
                 onEditNote: onEditNote,
                 onOpenVerseMenu: onOpenVerseMenu,
@@ -1735,7 +1586,7 @@ class _ReaderBody extends StatelessWidget {
             : ListView.builder(
                 controller: controller,
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
+                padding: const EdgeInsets.fromLTRB(6, 10, 6, 32),
                 itemCount: rows.length + 2,
                 itemBuilder: (BuildContext context, int index) {
                   if (index == 0) return _ChapterIntroductions(state: state);
@@ -1825,6 +1676,7 @@ class _ParagraphReader extends StatelessWidget {
     required this.state,
     required this.controller,
     required this.verseKeys,
+    required this.paragraphEnds,
     required this.editingNote,
     required this.onEditNote,
     required this.onOpenVerseMenu,
@@ -1833,6 +1685,7 @@ class _ParagraphReader extends StatelessWidget {
   final AppState state;
   final ScrollController controller;
   final Map<int, GlobalKey> verseKeys;
+  final Map<int, GlobalKey> paragraphEnds;
   final int? editingNote;
   final ValueChanged<int?> onEditNote;
   final Future<void> Function(BuildContext, Verse, String) onOpenVerseMenu;
@@ -1844,7 +1697,7 @@ class _ParagraphReader extends StatelessWidget {
     return ListView(
       controller: controller,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      padding: const EdgeInsets.fromLTRB(6, 8, 6, 32),
       children: <Widget>[
         _ChapterIntroductions(state: state),
         for (final ScriptureReadingBlock block in layout.blocks)
@@ -1955,6 +1808,7 @@ class _ParagraphReader extends StatelessWidget {
         scriptureVerseSpan(
           context: context,
           verse: verse,
+          heading: ScriptureChapterLayout.inlineHeading(state.current!, verse),
           style: _scriptureStyle(context, state),
           passage: state.passage,
           markings: state.markings,
@@ -1970,6 +1824,7 @@ class _ParagraphReader extends StatelessWidget {
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: _VerseBookmarkAction(
+            key: paragraphEnds.putIfAbsent(verse.verse, GlobalKey.new),
             state: state,
             verse: verse,
             reference: reference,
@@ -2170,6 +2025,43 @@ class _VerseLine extends StatelessWidget {
     final Color? wholeColor = wholeGroup == null
         ? null
         : _hexColor(wholeGroup.color).withAlpha(45);
+    final heading = ScriptureChapterLayout.inlineHeading(state.current!, verse);
+    Widget line(double headingHeight) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: EdgeInsets.only(top: headingHeight),
+          child: Builder(
+            builder: (BuildContext anchorContext) => InkWell(
+              onTap: () => onOpenMenu(anchorContext, verse, reference),
+              borderRadius: BorderRadius.circular(20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                child: Center(
+                  child: Text(
+                    '${verse.verse}',
+                    style: TextStyle(
+                      fontSize: state.preferences.textSize * 0.58,
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: _SelectableMarkedVerse(
+            state: state,
+            verse: verse,
+            heading: heading,
+            reference: reference,
+          ),
+        ),
+      ],
+    );
+
     return Semantics(
       // The web engine may expose a read-only selectable document only after
       // focus. Keep Scripture available to readers before selection begins.
@@ -2182,40 +2074,36 @@ class _VerseLine extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Builder(
-                    builder: (BuildContext anchorContext) => InkWell(
-                      onTap: () => onOpenMenu(anchorContext, verse, reference),
-                      borderRadius: BorderRadius.circular(20),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minWidth: 48,
-                          minHeight: 48,
-                        ),
-                        child: Center(
-                          child: Text(
-                            '${verse.verse}',
-                            style: TextStyle(
-                              fontSize: state.preferences.textSize * 0.58,
-                              fontWeight: FontWeight.bold,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
+              if (heading == null)
+                line(0)
+              else
+                LayoutBuilder(
+                  builder: (context, bounds) {
+                    // Keep the verse number beside the first body line. Measure
+                    // just the heading in the available text column, leaving the
+                    // selectable source document intact even when it wraps.
+                    final title =
+                        TextPainter(
+                          text: TextSpan(
+                            text: heading,
+                            style: _verseStyle(
+                              context,
+                              state,
+                            ).copyWith(fontWeight: FontWeight.bold),
                           ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: _SelectableMarkedVerse(
-                      state: state,
-                      verse: verse,
-                      reference: reference,
-                    ),
-                  ),
-                ],
-              ),
+                          textDirection: Directionality.of(context),
+                          textScaler: MediaQuery.textScalerOf(context),
+                        )..layout(
+                          maxWidth: (bounds.maxWidth - 48).clamp(
+                            0,
+                            double.infinity,
+                          ),
+                        );
+                    final height = title.height;
+                    title.dispose();
+                    return line(height);
+                  },
+                ),
               if (state.preferences.showSourceStyles)
                 ScriptureSourceAnnotations(
                   verse: verse,
@@ -2245,6 +2133,7 @@ class _VerseLine extends StatelessWidget {
 /// WidgetSpan is excluded by the source selection map and clipboard handler.
 class _VerseBookmarkAction extends StatelessWidget {
   const _VerseBookmarkAction({
+    super.key,
     required this.state,
     required this.verse,
     required this.reference,
@@ -2285,27 +2174,33 @@ class _VerseBookmarkAction extends StatelessWidget {
   }
 }
 
+TextStyle _verseStyle(BuildContext context, AppState state) =>
+    _scriptureStyle(context, state).copyWith(height: 1.38);
+
 class _SelectableMarkedVerse extends StatelessWidget {
   const _SelectableMarkedVerse({
     required this.state,
     required this.verse,
+    required this.heading,
     required this.reference,
   });
 
   final AppState state;
   final Verse verse;
+  final String? heading;
   final String reference;
 
   @override
   Widget build(BuildContext context) {
     return ScriptureVerseText(
       verse: verse,
+      heading: heading,
       trailing: _VerseBookmarkAction(
         state: state,
         verse: verse,
         reference: reference,
       ),
-      style: _scriptureStyle(context, state).copyWith(height: 1.38),
+      style: _verseStyle(context, state),
       passage: state.passage,
       markings: state.markings,
       groups: state.groups,
@@ -2967,121 +2862,6 @@ class _ReaderDrawer extends StatelessWidget {
   );
 }
 
-class _MobileChapterNavigation extends StatelessWidget {
-  const _MobileChapterNavigation({
-    required this.state,
-    required this.onTurn,
-    required this.onPassage,
-  });
-
-  final AppState state;
-  final Future<void> Function(AppState, int) onTurn;
-  final VoidCallback? onPassage;
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.sizeOf(context).width > 720) return const SizedBox.shrink();
-    return Material(
-      elevation: 3,
-      child: Row(
-        textDirection: TextDirection.ltr,
-        children: [
-          IconButton(
-            tooltip: state.ui('previousChapter'),
-            onPressed: onPassage != null && state.canGoPrevious
-                ? () => onTurn(state, -1)
-                : null,
-            icon: const Icon(Icons.chevron_left),
-          ),
-          IconButton(
-            tooltip: state.ui('nextChapter'),
-            onPressed: onPassage != null && state.canGoNext
-                ? () => onTurn(state, 1)
-                : null,
-            icon: const Icon(Icons.chevron_right),
-          ),
-          Expanded(
-            child: TextButton.icon(
-              key: const ValueKey('reader-mobile-passage-selector'),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                alignment: Alignment.centerLeft,
-              ),
-              onPressed: onPassage,
-              icon: const Icon(Icons.menu_book_outlined),
-              label: Text(
-                state.current?.name ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EdgeChapterNavigation extends StatelessWidget {
-  const _EdgeChapterNavigation({required this.state, required this.onTurn});
-
-  final AppState state;
-  final Future<void> Function(AppState, int) onTurn;
-
-  @override
-  Widget build(BuildContext context) => Positioned.fill(
-    child: IgnorePointer(
-      ignoring: false,
-      child: Row(
-        textDirection: TextDirection.ltr,
-        mainAxisAlignment: MainAxisAlignment.start,
-        children: <Widget>[
-          _EdgeButton(
-            tooltip: state.ui('previousChapter'),
-            icon: Icons.chevron_left,
-            enabled: state.canGoPrevious,
-            onPressed: () => onTurn(state, -1),
-          ),
-          _EdgeButton(
-            tooltip: state.ui('nextChapter'),
-            icon: Icons.chevron_right,
-            enabled: state.canGoNext,
-            onPressed: () => onTurn(state, 1),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _EdgeButton extends StatelessWidget {
-  const _EdgeButton({
-    required this.tooltip,
-    required this.icon,
-    required this.enabled,
-    required this.onPressed,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final bool enabled;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.center,
-    child: Material(
-      color: Theme.of(context).colorScheme.surface.withAlpha(205),
-      borderRadius: BorderRadius.circular(6),
-      child: IconButton(
-        tooltip: tooltip,
-        onPressed: enabled ? onPressed : null,
-        icon: Icon(icon),
-      ),
-    ),
-  );
-}
-
 class _ChapterFooter extends StatelessWidget {
   const _ChapterFooter({required this.state});
 
@@ -3089,23 +2869,12 @@ class _ChapterFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Translation? translation = state.currentTranslation;
     return Padding(
       padding: const EdgeInsets.only(top: 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           const Divider(),
-          TextButton.icon(
-            style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            onPressed: translation == null
-                ? null
-                : () => _showTranslationDetails(context, translation),
-            icon: const Icon(Icons.menu_book_outlined, size: 18),
-            label: Text(
-              translation?.translation ?? state.current?.translation ?? '',
-            ),
-          ),
           const SizedBox(height: 18),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -3300,84 +3069,6 @@ class _ScriptureShareDialogState extends State<_ScriptureShareDialog> {
         child: Text(widget.state.ui('cancel')),
       ),
     ],
-  );
-}
-
-Future<void> _showTranslationDetails(
-  BuildContext context,
-  Translation translation,
-) {
-  final List<(String, String)> details = <(String, String)>[
-    (UiStrings.of(context).text('Language'), translation.resolvedLanguage),
-    (
-      UiStrings.of(context).text('Abbreviation'),
-      translation.abbreviation.toUpperCase(),
-    ),
-    (UiStrings.of(context).text('Version'), translation.distributionVersion),
-    (
-      UiStrings.of(context).text('Version date'),
-      translation.distributionVersionDate,
-    ),
-    (UiStrings.of(context).text('Description'), translation.description),
-    (UiStrings.of(context).text('About'), translation.distributionAbout),
-    (
-      UiStrings.of(context).text('License and copyright'),
-      translation.distributionLicense,
-    ),
-    (
-      UiStrings.of(context).text('Source type'),
-      translation.distributionSourceType,
-    ),
-    (UiStrings.of(context).text('Source'), translation.distributionSource),
-    (
-      UiStrings.of(context).text('Versification'),
-      translation.distributionVersification,
-    ),
-    (
-      UiStrings.of(context).text('Catalog subject'),
-      translation.distributionLcsh,
-    ),
-    for (final MapEntry<String, String> item
-        in translation.distributionHistory.entries)
-      (
-        UiStrings.of(context).text('History — {key}', {'key': item.key}),
-        item.value,
-      ),
-  ].where(((String, String) item) => item.$2.trim().isNotEmpty).toList();
-  return showDialog<void>(
-    context: context,
-    builder: (BuildContext context) => AlertDialog(
-      title: Text(translation.translation),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              for (final (String label, String value) in details) ...<Widget>[
-                Text(label, style: Theme.of(context).textTheme.labelLarge),
-                const SizedBox(height: 3),
-                SelectableText(value),
-                const SizedBox(height: 16),
-              ],
-              const InfrastructureCredit(),
-            ],
-          ),
-        ),
-      ),
-      actions: <Widget>[
-        if (translation.url.trim().isNotEmpty)
-          TextButton.icon(
-            onPressed: () => unawaited(launchUrl(Uri.parse(translation.url))),
-            icon: const Icon(Icons.open_in_new),
-            label: Text(UiStrings.of(context).text('Translation source')),
-          ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(UiStrings.of(context).text('Close')),
-        ),
-      ],
-    ),
   );
 }
 

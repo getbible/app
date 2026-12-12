@@ -1,5 +1,24 @@
 # Testing and manual QA
 
+## Responsive reader navigation
+
+Use KJV Psalms 119 for these manual checks in both verse and paragraph layouts.
+
+1. In a wide window, confirm Search, translation, chapter controls, preview
+   and verification fit one row. Inspect the license and attribution in the
+   translation chooser and close without switching. Only the getBible and
+   maintenance links should remain in the chapter footer.
+2. Open verse 84, scroll through verses 95–105 and check that MEM appears
+   once. Previous belongs in the left margin and Next in the right. Neither
+   button should cover a verse number, highlight, bookmark or wrapped line.
+   Scroll up slightly. The toolbar should return without changing line breaks.
+3. Narrow the window to phone width. Scroll down until only the passage and
+   arrows remain above Scripture. Check that the reference follows the first
+   visible verse while the selected verse stays unchanged. Repeat with large
+   text and RTL Scripture. Test both arrows, swipe and Alt+Left/Right.
+
+These are device checks in addition to the [picker regressions](#passage-navigation-refinement-12-october-2026).
+
 ## Psalms 39 and contextual Study (12 December 2026)
 
 Run the focused regression tests with
@@ -194,7 +213,7 @@ The application bounds only negative keyboard clearance at zero and retains
 normal positive spacing. The native journey still checks real input, clipboard
 readback and unsaved-draft preservation.
 
-For device/browser QA, open Reference preview from the icon beside the chapter heading or
+For device/browser QA, open Reference preview from the toolbar or
 Reader options drawer and from a verse context menu. Try a range and multiple
 references; verify the selected translation and original source label. Close
 with the close control, back/Escape and sheet dismissal, confirming that the

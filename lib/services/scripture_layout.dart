@@ -28,6 +28,27 @@ final class ScriptureChapterLayout {
 
   final List<ScriptureReadingBlock> blocks;
 
+  /// Some modules publish a heading both as editorial metadata and as the
+  /// complete first line of its verse. Keep that line in the native selection
+  /// document, including its newline, so all source coordinates remain valid.
+  static String? inlineHeading(BibleChapter chapter, Verse verse) {
+    final line = _firstLine(verse);
+    if (line == null) return null;
+    final anchored = chapter.editorial?.headings.any(
+      (heading) => heading.anchorVerse == verse.verse && heading.text == line,
+    );
+    return anchored == true || verse.titles.any((title) => title.text == line)
+        ? line
+        : null;
+  }
+
+  static String? _firstLine(Verse verse) {
+    final end = verse.text.indexOf('\n');
+    if (end <= 0) return null;
+    final line = verse.text.substring(0, end);
+    return line.endsWith('\r') ? line.substring(0, end - 1) : line;
+  }
+
   static List<ScriptureReadingBlock> _build(BibleChapter chapter) {
     final List<EditorialHeading> headings =
         <EditorialHeading>[...?chapter.editorial?.headings]..sort(
@@ -82,8 +103,11 @@ final class ScriptureChapterLayout {
           (paragraphs.isEmpty && verse.paragraph == true)) {
         flush();
       }
+      // An embedded heading still starts a paragraph, even when there is no
+      // separate heading widget to emit.
+      final line = _firstLine(verse);
       for (final EditorialHeading heading in before) {
-        result.add(ScriptureHeadingBlock(heading));
+        if (heading.text != line) result.add(ScriptureHeadingBlock(heading));
       }
       current.add(verse);
       previousParagraph = paragraph;

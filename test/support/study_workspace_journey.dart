@@ -122,12 +122,7 @@ void studyWorkspaceJourney({
           // Personal tools remain available from the reader's Study launcher.
           await tester.tap(find.byTooltip('Close Study tools'));
           await settle();
-          final launcher = find.byTooltip(state.ui('study'));
-          await tester.tap(
-            launcher.evaluate().isNotEmpty
-                ? launcher
-                : find.widgetWithText(OutlinedButton, state.ui('study')),
-          );
+          await tester.tap(find.byTooltip(state.ui('study')));
           await settle();
           expect(
             tester

@@ -16,6 +16,7 @@ class ScriptureVerseText extends StatelessWidget {
     super.key,
     required this.verse,
     required this.style,
+    this.heading,
     this.passage,
     this.markings = const <Marking>[],
     this.groups = const <MarkingGroup>[],
@@ -32,6 +33,7 @@ class ScriptureVerseText extends StatelessWidget {
 
   final Verse verse;
   final TextStyle style;
+  final String? heading;
   final Passage? passage;
   final List<Marking> markings;
   final List<MarkingGroup> groups;
@@ -53,6 +55,7 @@ class ScriptureVerseText extends StatelessWidget {
       context: context,
       verse: verse,
       style: style,
+      heading: heading,
       passage: passage,
       markings: markings,
       groups: groups,
@@ -91,6 +94,7 @@ TextSpan scriptureVerseSpan({
   required BuildContext context,
   required Verse verse,
   required TextStyle style,
+  String? heading,
   Passage? passage,
   List<Marking> markings = const <Marking>[],
   List<MarkingGroup> groups = const <MarkingGroup>[],
@@ -103,6 +107,7 @@ TextSpan scriptureVerseSpan({
   final List<ScriptureTextSegment> segments = const ScriptureTextComposer()
       .compose(
         verse: verse,
+        heading: heading,
         passage: passage,
         markings: markings,
         groups: groups,

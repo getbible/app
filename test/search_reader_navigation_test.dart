@@ -209,9 +209,7 @@ Future<AppState> _reader(
   return state;
 }
 
-Finder _searchLauncher() => find
-    .ancestor(of: find.text('Search').first, matching: find.byType(InkWell))
-    .first;
+Finder _searchLauncher() => find.byTooltip('Search this translation');
 
 Future<void> _search(WidgetTester tester, AppState state, String query) async {
   await tester.tap(_searchLauncher());

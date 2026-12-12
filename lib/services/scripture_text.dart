@@ -262,6 +262,7 @@ final class ScriptureTextComposer {
 
   List<ScriptureTextSegment> compose({
     required Verse verse,
+    String? heading,
     Passage? passage,
     List<Marking> markings = const <Marking>[],
     List<MarkingGroup> groups = const <MarkingGroup>[],
@@ -299,6 +300,14 @@ final class ScriptureTextComposer {
         : null;
     final List<(ScriptureTextRange, ScriptureSourceStyle)> source =
         <(ScriptureTextRange, ScriptureSourceStyle)>[];
+    if (heading != null &&
+        heading.isNotEmpty &&
+        verse.text.startsWith(heading)) {
+      source.add((
+        ScriptureTextRange(0, heading.length),
+        const ScriptureSourceStyle(bold: true),
+      ));
+    }
     if (showSourceStyles) {
       for (final ScriptureSpan span in verse.spans) {
         final ScriptureTextRange? range = map.spanRange(span);

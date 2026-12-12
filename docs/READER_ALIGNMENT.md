@@ -31,7 +31,7 @@ endpoints. Product-owned links must share one explicit configuration contract.
 - Translation licensing ends with the book artwork, "The Word for the world!"
   and "Powered by getBible APIs.", linking to the general documentation.
 - The verification control toggles a compact dismissible explanation beneath
-  the chapter header and distinguishes verified and saved/offline content.
+  the toolbar and distinguishes verified and saved/offline content.
 - Contextual Study uses a spacious centered dialog on wide windows and an
   accessible compact presentation. Passage context, selected text, Search
   selection, Dictionaries and Commentaries are immediately understandable.
@@ -94,22 +94,36 @@ final PR head establish native package/runtime acceptance. Signing and store
 submission remain separately configured; physical-device and human translation
 review are not implied by automated results.
 
-## Passage navigation refinement (12 October 2026)
+## Responsive passage navigation (12 December 2026)
 
-The maintainer's bot-mini-app screenshots supersede the earlier combined drawer
-selectors for native passage navigation. The selected translation appears above
-the current book/chapter/verse; each has a distinct action. Translation selection
-is infrequent and independent from the daily book-then-chapter flow. Its chooser
-shows source metadata below the candidate and applies only on **Open in reader**.
-The current chapter is retained across translations when published; unavailable
-coordinates lead to explicit book/chapter selection rather than substitution.
+The approved native layouts keep the separate October pickers and replace
+the stacked chapter heading and bottom paging controls.
+
+- Wide windows use one toolbar. Place the translation beside Search, flank
+  the passage selector with chapter arrows and keep **Reference preview**,
+  verification, Markdown and Study alongside them.
+- On desktop, place Previous in the left margin and Next in the right as the
+  toolbar folds away. Reserve both margins from the start to keep line breaks
+  stable and leave every verse, highlight and bookmark unobstructed.
+- Narrow windows can split the toolbar into two rows. On phones retain a
+  single row above Scripture while reading, with the passage between the
+  arrows. Scrolling back up a short distance restores the full toolbar.
+- Use the first visible verse for the reading position. Scrolling must leave
+  the selected passage, highlights and Study context intact.
+- When the first line of a verse exactly matches its editorial heading, as
+  in KJV Psalms 119:97, render that line once. Keep the original verse text
+  and offsets for selection, Copy and markings.
+
+The translation chooser contains the source details, license and attribution.
+Omit the repeated Bible name from the passage label and the translation button
+from the chapter footer. Keep the getBible and maintenance links. A candidate
+applies only on **Open in reader**. Keep the current chapter across translations
+when published. Otherwise ask for an available book and chapter.
 
 Books use a compact responsive grid and chapter choices use published IDs,
 including introduction node zero and sparse chapter indexes. Full source names
-remain available to assistive technology. Search and chapter arrows move toward
-the left, with the compact passage selector also available in the paging row.
-Reader appearance and sizing remain in the settings drawer. The former chapter
-heading preview action has its own **Reference preview** icon beside the heading.
+remain available to assistive technology. Reader appearance and sizing remain
+in the settings drawer.
 
 Both pickers are native, scrollable and bounded by keyboard/safe-area clearance.
 Book previews, candidate translation changes, Back and cancellation preserve the

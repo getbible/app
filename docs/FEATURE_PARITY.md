@@ -6,7 +6,9 @@ workflow; **Pending verification** requires platform/device confirmation. An
 implemented core is not automatically equivalent to the current reference app.
 
 The [December reader and Study comparison](WEB_FLUTTER_PARITY.md#psalms-39-reader-and-study-comparison)
-updates the source formatting, commentary and preview rows below.
+updates the source formatting, commentary and preview rows below. The
+[native navigation comparison](WEB_FLUTTER_PARITY.md#maintainer-directed-passage-navigation)
+records the approved differences in toolbar and footer placement.
 The wider integrated candidate compares against web commit
 `098eeaa06c75efde4a3c75a9984d66ac987add30` (10 October 2026). The
 [9 October source audit](PARITY_AUDIT_2026-10.md) records the earlier gaps and
@@ -24,13 +26,13 @@ the exact-run evidence in Testing and retain the outstanding human QA gates.
 | Typed Bible v3 and dynamic indexes | Implemented core | `getBibleApiClient`, lossless source models and `CachedBibleRepository`; discovered extended book IDs, introduction-only content, exact-byte SHA activation and versioned legacy fallback. Live/device verification remains separate. |
 | Query v3 reference previews | Implemented core | Selected-translation lookup, atomic bounded batches, native rich Scripture, Copy, exact-verse Open, bounded history and cancellable routes shared by dictionaries, commentaries, topics and notebook citations. Device/browser runtime remains a separate gate. |
 | SQLite notes/markings/preferences/cache | Implemented | `LocalDatabase` and SQL repositories |
-| SHA verification and offline chapter fallback | Implemented candidate; target verification required | Three freshness states; the icon toggles an inline dismissible explanation below the chapter header and links to the Bible API documentation. Licensing ends with book artwork and general-documentation attribution. |
-| Native line/paragraph reader | Implemented | `ReaderScreen`; no WebView |
+| SHA verification and offline chapter fallback | Implemented candidate; target verification required | Three freshness states. The icon toggles an inline dismissible explanation below the toolbar and links to the Bible API documentation. Licensing ends with book artwork and general-documentation attribution. |
+| Native line/paragraph reader | Implemented | Native Scripture in both layouts. Matching section headings and verse prefixes appear once without changing the stored text. |
 | Rich Scripture and original-text range mapping | Implemented core | Source headings/paragraphs, titles/introductions, reversible source styling and layered private markings render natively. UTF-16 end-exclusive ranges and exact quotes preserve selection/Copy; mismatched saved quotes stay stored without coloring replacement text. Rich/plain, Unicode/RTL and 200% text suites exist; device/screen-reader QA remains required. |
-| Translation/book/chapter selection | Implemented candidate; target verification required | Separate searchable translation chooser with selected metadata; left-side passage controls open dynamic book then chapter grids. Candidate browsing is read-only; partial Bibles require an explicit available passage. Compact keyboard-aware sheets and wide dialogs share native widgets; regression and device evidence are recorded in Testing. |
+| Translation/book/chapter selection | Implemented candidate; target verification required | The selector beside Search includes metadata and licensing. The footer keeps the credits. The separate passage selector shows the reading position and opens book and chapter grids. Browsing leaves the active Bible unchanged. Partial Bibles require an explicit available passage. |
 | Last passage persistence | Implemented core | Saved position and reader centering exist; full target lifecycle/restore validation remains. |
 | Daily Scripture | Implemented correction; pending verification | Query alias resolution, complete daily verse selection, truthful unavailable outcomes and retry ownership now have regression cases; see the current testing evidence. |
-| Swipe and cross-book navigation | Implemented core | Shared cross-book turn operation, horizontal swipe, Alt+arrow shortcuts, arrows/mobile row, and tested deliberate double-boundary intent; device gesture QA remains |
+| Swipe and cross-book navigation | Implemented core | Toolbar arrows move to reserved left and right margins while reading. Phones keep a slim top row. Swipe, Alt+arrow and deliberate double-boundary turns share chapter navigation. Device gesture QA remains. |
 | Deep links/shareable links | Implemented core; target verification required | Persistent GoRouter page, friendly passage paths, browser history and custom `getbible:` cold/warm links. Generated Scripture links use the central `https://app.getbible.life` origin. Invalid/unavailable links never substitute a passage. OS-verified HTTPS app associations require domain and signing-team configuration. |
 | RTL and appearance modes | Implemented | Device selection behavior still requires QA |
 | Contextual selection/bookmark menu | Implemented candidate; target verification required | Direct per-verse action, clickable topic memberships and expandable searchable/scrollable Add another topic picker. Assignment remains additive; personal/global removal stays separate. All topics and Back to verse retain the originating reader position. Native selection and assistive-technology focus require device acceptance. |

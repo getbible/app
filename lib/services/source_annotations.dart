@@ -6,15 +6,15 @@ import 'scripture_text.dart';
 /// offsets or interpreting arbitrary source attributes as executable links.
 final class SourceAnnotation {
   const SourceAnnotation({
-    required this.id,
     required this.label,
     required this.text,
+    this.isSpeaker = false,
     this.details = const [],
     this.references = const [],
   });
-  final String id;
   final String label;
   final String text;
+  final bool isSpeaker;
   final List<String> details;
   final List<String> references;
 }
@@ -24,9 +24,9 @@ List<SourceAnnotation> verseSourceAnnotations(
   String Function(String)? localizeLabel,
 }) {
   String label(String value) => localizeLabel?.call(value) ?? value;
-  final mapping = ScriptureTextMap(verse.text);
+  final mapping = ScriptureTextMap.forVerse(verse);
   final result = <SourceAnnotation>[];
-  for (final (index, span) in verse.spans.indexed) {
+  for (final span in verse.spans) {
     final attrs = span.attrs;
     final references = <String>{
       for (final key in ['osisRef', 'ref', 'reference', 'target'])
@@ -55,12 +55,13 @@ List<SourceAnnotation> verseSourceAnnotations(
     if (!note &&
         !hasSpeaker &&
         references.isEmpty &&
-        mapping.wordRange(span.wordStart, span.wordEnd) != null) {
+        (mapping.wordRange(span.wordStart, span.wordEnd) != null ||
+            mapping.spanRange(span) != null)) {
       continue;
     }
     result.add(
       SourceAnnotation(
-        id: 'span-$index',
+        isSpeaker: hasSpeaker,
         label: label(
           hasSpeaker
               ? 'Speaker'
@@ -86,11 +87,10 @@ List<SourceAnnotation> verseSourceAnnotations(
       ),
     );
   }
-  for (final (index, token) in verse.tokens.indexed) {
+  for (final token in verse.tokens) {
     if (mapping.tokenRange(token) != null) continue;
     result.add(
       SourceAnnotation(
-        id: 'token-$index',
         label: label('Unlocated source word'),
         text: token.token,
         details: [

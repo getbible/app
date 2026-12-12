@@ -439,21 +439,22 @@ class _ReferencePreviewState extends State<ReferencePreview> {
                                   state.request,
                                 ),
                               ),
-                              ScriptureSourceAnnotations(
-                                verse: verse,
-                                onReference: (reference) => unawaited(
-                                  widget.controller.open(
-                                    TextReferenceRequest(
-                                      translation: result.translation,
-                                      reference: reference,
-                                      translationName:
-                                          state.request?.translationName,
-                                      translationDirection:
-                                          state.request?.translationDirection,
+                              if (widget.showSourceStyles)
+                                ScriptureSourceAnnotations(
+                                  verse: verse,
+                                  onReference: (reference) => unawaited(
+                                    widget.controller.open(
+                                      TextReferenceRequest(
+                                        translation: result.translation,
+                                        reference: reference,
+                                        translationName:
+                                            state.request?.translationName,
+                                        translationDirection:
+                                            state.request?.translationDirection,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
                             ],
                           ),
                         ),

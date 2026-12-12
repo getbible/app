@@ -40,6 +40,37 @@ final class ScriptureTextMap {
             ),
       );
 
+  /// A divine name and its single linked token may both have zero word
+  /// positions (e.g. "Lord" for "LORD,"). Only a unique whole
+  /// word supported by both records can supply the missing display range.
+  /// Never infer positions from a token index, a variant, or a partial match.
+  factory ScriptureTextMap.forVerse(Verse verse) {
+    final map = ScriptureTextMap(verse.text);
+    for (final span in verse.spans) {
+      if (span.tag != 'divineName' ||
+          span.wordStart != 0 ||
+          span.wordEnd != 0 ||
+          span.tokenStart != span.tokenEnd ||
+          span.tokenStart < 0 ||
+          span.tokenStart >= verse.tokens.length) {
+        continue;
+      }
+      final token = verse.tokens[span.tokenStart];
+      if (token.wordStart != 0 ||
+          token.wordEnd != 0 ||
+          token.attributes['variant'] == true ||
+          token.token.toLowerCase() != span.span.toLowerCase()) {
+        continue;
+      }
+      final range = map._matchingWord(map.words, span.span);
+      if (range != null) {
+        map._recovered[span] = range;
+        map._recovered[token] = range;
+      }
+    }
+    return map;
+  }
+
   static final RegExp _wordPattern = RegExp(
     r'[^\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+',
     unicode: true,
@@ -47,6 +78,32 @@ final class ScriptureTextMap {
 
   final String text;
   final List<ScriptureTextRange> words;
+  final _recovered = <Object, ScriptureTextRange>{};
+
+  // Trim only the display edges. Preserve internal apostrophes, hyphens,
+  // combining marks and the offsets of the original, unmodified string.
+  static final _wordBody = RegExp(
+    r'[\p{L}\p{M}\p{N}](?:.*[\p{L}\p{M}\p{N}])?',
+    unicode: true,
+  );
+
+  ScriptureTextRange? _matchingWord(
+    Iterable<ScriptureTextRange> candidates,
+    String surface,
+  ) {
+    final name = surface.toLowerCase();
+    ScriptureTextRange? result;
+    for (final word in candidates) {
+      final match = _wordBody.firstMatch(text.substring(word.start, word.end));
+      if (match == null || match[0]!.toLowerCase() != name) continue;
+      if (result != null) return null;
+      result = ScriptureTextRange(
+        word.start + match.start,
+        word.start + match.end,
+      );
+    }
+    return result;
+  }
 
   /// Returns null for the explicit unlocated coordinate 0 or invalid metadata.
   ScriptureTextRange? wordRange(int start, int end) {
@@ -55,19 +112,25 @@ final class ScriptureTextMap {
   }
 
   ScriptureTextRange? tokenRange(ScriptureToken token) =>
-      wordRange(token.wordStart, token.wordEnd);
+      wordRange(token.wordStart, token.wordEnd) ?? _recovered[token];
 
   /// Resolves the source's exact span inside its published word range.
   ///
   /// A span may omit adjacent punctuation in the same whitespace word. A unique
-  /// exact occurrence narrows that known range. A missing or ambiguous surface
-  /// never relocates an annotation into unrelated verse text.
+  /// exact occurrence narrows that known range. Divine names can also differ in
+  /// capitalization between lexical and printed text.
   ScriptureTextRange? spanRange(ScriptureSpan span) {
     final ScriptureTextRange? located = wordRange(span.wordStart, span.wordEnd);
-    if (located == null || span.span.isEmpty) return null;
+    if (located == null) return _recovered[span];
+    if (span.span.isEmpty) return null;
     final String candidate = text.substring(located.start, located.end);
     if (candidate == span.span) return located;
     final int first = candidate.indexOf(span.span);
+    if (first < 0 &&
+        span.tag == 'divineName' &&
+        span.wordStart == span.wordEnd) {
+      return _matchingWord([located], span.span);
+    }
     if (first < 0 || candidate.indexOf(span.span, first + 1) >= 0) return null;
     final ScriptureTextRange range = ScriptureTextRange(
       located.start + first,
@@ -141,8 +204,8 @@ final class ScriptureSourceStyle {
     return ScriptureSourceStyle(
       italic:
           (span.tag == 'transChange' && type == 'added') ||
-          (span.tag == 'hi' && type == 'italic'),
-      bold: span.tag == 'hi' && type == 'bold',
+          (span.tag == 'hi' && (type == 'italic' || type == 'italics')),
+      bold: span.tag == 'hi' && (type == 'bold' || type == 'boldface'),
       divineName: span.tag == 'divineName',
       jesusWords:
           span.tag == 'q' && (speaker == 'jesus' || speaker == '#jesus'),
@@ -207,7 +270,7 @@ final class ScriptureTextComposer {
     bool includeWholeVerse = true,
   }) {
     if (verse.text.isEmpty) return const <ScriptureTextSegment>[];
-    final ScriptureTextMap map = ScriptureTextMap(verse.text);
+    final ScriptureTextMap map = ScriptureTextMap.forVerse(verse);
     final Map<String, MarkingGroup> byId = <String, MarkingGroup>{
       for (final MarkingGroup group in groups) group.id: group,
     };

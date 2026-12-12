@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getbible/application/app_state.dart';
@@ -8,10 +10,13 @@ import 'package:getbible/domain/models/preferences.dart';
 import 'package:getbible/main.dart';
 import 'package:getbible/presentation/widgets/keyboard_inset_padding.dart';
 import 'package:getbible/presentation/widgets/notes_panel.dart';
+import 'package:getbible/presentation/widgets/reference_preview.dart';
 import 'package:getbible/presentation/widgets/scripture_verse_text.dart';
 import 'package:getbible/presentation/widgets/study_workspace.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
+import 'support/reader_api_fixture.dart';
 import 'support/study_api_fixture.dart';
 
 const Passage _origin = Passage(
@@ -95,6 +100,95 @@ void main() {
   );
 
   for (final double width in <double>[640, 1250]) {
+    testWidgets(
+      'commentary preview returns to Study on close and reveals the cited verse on Open at width $width',
+      (tester) async {
+        _configureView(tester, Size(width, 900));
+        final fixture = StudyApiFixture();
+        final reader = ReaderApiFixture(
+          lastVerse: 80,
+          firstVerseText: ' Kadesh. ',
+          resourceResponse: (request) async {
+            if (request.url.path != '/v1/fixture/1/1.json') {
+              return fixture.respond(request);
+            }
+            return http.Response(
+              jsonEncode({
+                'schema': 'getbible-commentary-chapter-v1',
+                'commentary': 'fixture',
+                'language': 'en',
+                'book': 1,
+                'name': 'Genesis',
+                'chapter': 1,
+                'entries': [
+                  {
+                    'book': 1,
+                    'chapter': 1,
+                    'verse': 1,
+                    'text': 'See also',
+                    'references': [
+                      {
+                        'ref': 'Genesis 1:70',
+                        'osis': 'Gen.1.70',
+                        'book': 1,
+                        'chapter': 1,
+                        'verse': 70,
+                      },
+                    ],
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          },
+        );
+        final state = await _createReader(tester, reader: reader);
+        await _showReader(tester, state);
+        final word = find.descendant(
+          of: find.byType(ScriptureVerseText).first,
+          matching: find.byType(SelectableText),
+        );
+        await tester.tapAt(tester.getTopLeft(word) + const Offset(24, 15));
+        await tester.pump(const Duration(milliseconds: 400));
+        await _settle(tester);
+        await tester.tap(find.widgetWithText(Tab, 'Commentaries'));
+        await _settle(tester);
+
+        final target = find.byWidgetPredicate(
+          (widget) => widget is ScriptureVerseText && widget.verse.verse == 70,
+        );
+        Future<void> preview() async {
+          final link = find.text('Genesis 1:70');
+          await tester.ensureVisible(link);
+          await tester.tap(link);
+          await _settle(tester);
+          expect(
+            find.descendant(
+              of: find.byType(ReferencePreview),
+              matching: target,
+            ),
+            findsOneWidget,
+          );
+          expect(state.passage, _origin);
+        }
+
+        await preview();
+        await tester.tap(find.byTooltip('Close reference preview'));
+        await _settle(tester);
+        expect(find.byType(StudyWorkspace), findsOneWidget);
+        expect(state.study.commentary.context?.verseNumber, 1);
+        await preview();
+        await tester.tap(find.text('Open in reader'));
+        await _settle(tester);
+        expect(find.byType(ReferencePreview), findsNothing);
+        expect(find.byType(StudyWorkspace), findsNothing);
+        expect(state.passage, _origin.copyWith(verse: 70));
+        expect(target.hitTestable(), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
     testWidgets(
       'nested notebook preview retains a functional insertion dialog at width $width',
       (WidgetTester tester) async {
@@ -250,12 +344,14 @@ void _configureView(WidgetTester tester, Size size) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-Future<AppState> _createReader(WidgetTester tester) async {
-  final StudyApiFixture fixture = StudyApiFixture();
+Future<AppState> _createReader(
+  WidgetTester tester, {
+  ReaderApiFixture? reader,
+}) async {
   final AppState state = (await tester.runAsync(() async {
     final AppState state = AppState.fromDatabase(
       await LocalDatabase.memory(),
-      api: fixture.reader.api,
+      api: (reader ?? StudyApiFixture().reader).api,
     );
     await state.settings.saveLastReadingPosition(
       LastReadingPosition(

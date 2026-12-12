@@ -20,7 +20,7 @@ abstract final class DictionaryLookupBuilder {
         context.selectionStart!,
         context.selectionEnd!,
       );
-      final ScriptureTextMap map = ScriptureTextMap(verse.text);
+      final ScriptureTextMap map = ScriptureTextMap.forVerse(verse);
       for (final ScriptureToken token in verse.tokens) {
         if (!(map.tokenRange(token)?.overlaps(selection) ?? false)) continue;
         for (final String lemma in _values(token.lemma)) {

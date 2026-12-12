@@ -133,6 +133,9 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
+      variant: TargetPlatformVariant.only(
+        compact ? TargetPlatform.android : TargetPlatform.linux,
+      ),
     );
 
     testWidgets(

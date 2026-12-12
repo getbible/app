@@ -67,6 +67,9 @@ class ScriptureVerificationNotice extends StatelessWidget {
       liveRegion: true,
       child: Container(
         key: const ValueKey('scripture-verification-notice'),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .35,
+        ),
         margin: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 8),
         padding: const EdgeInsetsDirectional.only(start: 12),
         decoration: BoxDecoration(
@@ -78,7 +81,10 @@ class ScriptureVerificationNotice extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Padding(
+              // Only the explanation scrolls. Close stays beside it, including
+              // with large text in a short landscape window.
+              child: SingleChildScrollView(
+                primary: false,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,

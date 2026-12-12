@@ -272,6 +272,7 @@ class _ReaderNavigationState extends State<ReaderNavigation> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         alignment: AlignmentDirectional.centerStart,
         minimumSize: const Size(48, 48),
+        visualDensity: VisualDensity.standard,
         padding: const EdgeInsets.symmetric(horizontal: 14),
       ),
       onPressed: widget.onSearch,
@@ -335,6 +336,7 @@ class _ReaderNavigationState extends State<ReaderNavigation> {
 
   ButtonStyle _selectorStyle(double padding) => TextButton.styleFrom(
     minimumSize: const Size(48, 48),
+    visualDensity: VisualDensity.standard,
     padding: EdgeInsets.symmetric(horizontal: padding),
   );
 

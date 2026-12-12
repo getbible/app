@@ -135,6 +135,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('long offline explanation scrolls independently of Close', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(568, 285);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpBadge(tester, CacheFreshness.cachedUnverified);
+    await tester.tap(find.byTooltip('Saved Scripture'));
+    await tester.pumpAndSettle();
+    final close = find.byTooltip('Close verification explanation');
+    final link = find.text('getBible API');
+    final bounds = tester.getRect(close);
+    expect(
+      tester.getSize(find.byType(ScriptureVerificationNotice)).height,
+      lessThan(120),
+    );
+    await tester.ensureVisible(link);
+    await tester.pumpAndSettle();
+    expect(link.hitTestable(), findsOneWidget);
+    expect(tester.getRect(close), bounds);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(find.byType(ScriptureVerificationNotice), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('notice wraps at compact width and enlarged text', (
     tester,
   ) async {

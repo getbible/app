@@ -3,6 +3,64 @@ import 'package:getbible/domain/models/bible.dart';
 import 'package:getbible/services/scripture_layout.dart';
 
 void main() {
+  test('a matching verse line carries its own heading and paragraph break', () {
+    const title = 'מ MEM.';
+    final source = _chapter(
+      [
+        for (final (order, verse, text) in [
+          (0, 97, 'Another heading'),
+          (1, 97, title),
+          (2, 98, title),
+        ])
+          {
+            'order': order,
+            'type': 'heading',
+            'anchor': {'verse': verse, 'edge': 'before'},
+            'text': text,
+            'heading_type': 'acrostic',
+            'canonical': true,
+          },
+      ],
+      [96, 97, 98, 99],
+    );
+    final chapter = BibleChapter.fromJson({
+      ...source.toJson(),
+      'verses': [
+        for (final (index, text) in [
+          '$title\nUnrelated verse',
+          '$title\n O how love I thy law!',
+          '$title appears within a longer line.\nMore',
+          'Legacy\r\nAnother verse',
+        ].indexed)
+          {
+            ...source.verses[index].toJson(),
+            'text': text,
+            if (index == 3)
+              'titles': [
+                {'text': 'Legacy'},
+              ],
+          },
+      ],
+    });
+    final blocks = ScriptureChapterLayout(chapter).blocks;
+    expect(
+      blocks.whereType<ScriptureHeadingBlock>().map((b) => b.heading.text),
+      ['Another heading', title],
+    );
+    expect(
+      blocks.whereType<ScriptureParagraphBlock>().map(
+        (b) => b.verses.single.verse,
+      ),
+      [96, 97, 98, 99],
+    );
+    expect(
+      chapter.verses.map(
+        (v) => ScriptureChapterLayout.inlineHeading(chapter, v),
+      ),
+      [null, title, null, 'Legacy'],
+    );
+  });
+
   test(
     'editorial paragraphs use emitted IDs and ordered headings precede anchor',
     () {

@@ -81,6 +81,38 @@ void main() {
 
   group('deterministic rendering layers', () {
     test(
+      'inline heading keeps styled words, selections and markings at their source offsets',
+      () {
+        const heading = 'א ALEPH.';
+        const text = '$heading\n Blessed are the undefiled';
+        final verse = _verse(
+          text,
+          spans: [
+            _span('transChange', 'are', 4, 4, attrs: {'type': 'added'}),
+          ],
+        );
+        final start = text.indexOf('are');
+        final segments = const ScriptureTextComposer().compose(
+          verse: verse,
+          heading: heading,
+          groups: [_group('blue')],
+          markings: [_marking('word', start, start + 3, 'are', 'blue', 1)],
+        );
+        expect(segments.map((s) => s.text).join(), text);
+        expect(_segment(segments, heading).sourceStyle.bold, isTrue);
+        final added = _segment(segments, 'are');
+        expect(added.sourceStyle.bold, isFalse);
+        expect(added.sourceStyle.italic, isTrue);
+        expect(added.markingGroup?.id, 'blue');
+        final selection = ScriptureParagraphTextMap([
+          verse,
+        ]).selections(start, start + 3).single;
+        expect(selection.quote, 'are');
+        expect(selection.range, added.range);
+      },
+    );
+
+    test(
       'source attributes justify styling; arbitrary quotes are ordinary',
       () {
         final Verse verse = _verse(

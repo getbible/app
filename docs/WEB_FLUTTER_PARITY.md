@@ -7,7 +7,9 @@ live application define product behavior. Flutter implements the behavior with
 native widgets and local platform services. Platform-appropriate presentation is
 acceptable; changed data ownership or a missing workflow must be recorded.
 
-The integrated candidate is aligned to reference commit
+The [Psalms 39 comparison](#psalms-39-reader-and-study-comparison) updates the
+reader and commentary behavior for December 2026. The wider integrated
+candidate was compared with reference commit
 `098eeaa06c75efde4a3c75a9984d66ac987add30`. The
 [October 2026 audit](PARITY_AUDIT_2026-10.md) records the earlier comparison at
 `22172efd7ed46722c8f0da42b58222c8f1bc2360` and the gaps it identified.
@@ -120,6 +122,24 @@ Clearing public downloads retains these exclusions and all private data;
 defaults can be acquired on the next startup/use, while removed full bookmark
 datasets remain absent until another manual request. Refresh checks run while
 the app is active, with no closed-app scheduler implied.
+
+## Psalms 39 reader and Study comparison
+
+On 12 December 2026 the reference was [KJV Psalms 39](https://app.getbible.life/KJV/Psalms/39)
+and [React commit 5550085](https://github.com/getbible/app.getbible.life/tree/555008554d46e174dfdfb41e3bdc578d2a62a66e).
+This check covers the following interactions.
+
+| React source | Flutter behavior and regression coverage |
+|---|---|
+| `lib/annotations.ts`, `app/components/ScriptureText.tsx`, `scripture.css` | **LORD** in verse 4 keeps its lexical link and inline styling. The verse string, punctuation and private offsets stay unchanged. See `test/source_annotations_test.dart`. |
+| `lib/study-api.ts`, `app/components/StudyPanel.tsx` | The resource name and language are visible. Verse and chapter modes show the relevant headings. A printed TSK group opens together, with one keyboard-accessible button per destination. See `test/commentary_test.dart`. |
+| `app/components/ReferenceModal.tsx`, `app/page.tsx` | Closing a preview retains Study. Opening a result reveals the exact verse in the reader. See `test/study_nested_preview_test.dart`. |
+
+Flutter uses the public APIs directly. Its verified chapter cache and complete
+offline installations persist independently of the website. Opportunistic
+Query and Study responses use a bounded session cache. Revisiting a result
+after a cold start can still require connectivity before installation finishes.
+See [API and cache](API_AND_CACHE.md) for ownership and refresh rules.
 
 ## Synchronization workflow
 

@@ -5,7 +5,9 @@ Status meanings: **Implemented core** has native implementation and focused test
 workflow; **Pending verification** requires platform/device confirmation. An
 implemented core is not automatically equivalent to the current reference app.
 
-The integrated candidate compares against web commit
+The [December reader and Study comparison](WEB_FLUTTER_PARITY.md#psalms-39-reader-and-study-comparison)
+updates the source formatting, commentary and preview rows below.
+The wider integrated candidate compares against web commit
 `098eeaa06c75efde4a3c75a9984d66ac987add30` (10 October 2026). The
 [9 October source audit](PARITY_AUDIT_2026-10.md) records the earlier gaps and
 preservation findings; its baseline descriptions are historical. The rows below
@@ -39,7 +41,7 @@ the exact-run evidence in Testing and retain the outstanding human QA gates.
 | Adaptive Study workspace | Implemented candidate; target verification required | Centered wide dialog or compact keyboard-aware sheet; contextual Study shows passage/selection, Search selection and two resource tabs. Personal tools use a separate selector. Native selection precedence, Escape/focus restoration and large-text/RTL handling remain required. |
 | Dictionaries and commentaries | Implemented candidate; target verification required | Confirmed-definition choices persist through related-entry navigation; actionable lexical IDs and repeated definitions remain visible. Bounded discovery separates suggestions, failures and retry. Installed-first scope uses explicit online expansion; the unbound browser retains catalogue access. Sparse commentary preserves introductions and shared citations. |
 | Public topic browsing and private copies | Implemented candidate; target verification required | Selected-Bible Scripture loads progressively for topic cards through installed resources or Query, with per-verse outcomes, bounded caching and cancellation. Saved quotations remain separate. Follow/Hide and explicit private Copy retain their independent ownership. |
-| Source annotations and references | Implemented core; target verification required | Below-verse/paragraph source notes, unlocated lexical metadata and citation controls; red Jesus quotations. Source text and private offsets remain unchanged; large-text/native selection acceptance remains required. |
+| Source annotations and references | Implemented core, target verification required | Divine names retain inline lookup across case and punctuation differences. One expandable section groups notes, citations and genuinely unlocated metadata. Source styling preserves the original text and private offsets. |
 | Personal study/sermon notebooks | Implemented core | Ordered private blocks and references, durable draft journals, revision conflicts, lifecycle flush and schema 3 migrations. The complete private backup includes notebooks, journals and references; Markdown has Save/Copy and supported sharing. |
 | Private-data portability | Implemented core; target verification required | Explicit file import preview/confirmation, legacy v1/v2 import and v2 export, plus a distinct complete private format for notebooks, journals, settings and copy provenance. Atomic merging preserves conflicting work; public corpora are excluded. |
 | Automatic offline resources | Implemented candidate; target verification required | One queue prepares the selected Bible and all catalogue dictionaries/commentaries, with persistent per-module exclusions. Successful checks expire after 30 days; changed resources activate atomically and failures retain the last good generation. Clear downloads preserves exclusions/private data. Full bookmarks remain manual opt-in and stay removed until requested. |
@@ -62,7 +64,12 @@ Typed dictionary lookup now discovers catalogues, metadata, published indexes an
 
 ## Commentary resource increment
 
-Foreground commentary reading requests discovered coverage and the chosen chapter while automatic whole-module acquisition runs separately. It distinguishes introductions from Scripture, includes earlier-anchored ranges and multiple source entries, and preserves source OSIS, attribution and v2 citation provenance. Fourteen focused checks cover sparse availability, request ownership, dismissal, preferences and RTL/200% native layouts; six resource fixtures match the current live contract. See [Commentaries](commentaries.md).
+Foreground reading uses published coverage and the chosen chapter. Automatic
+whole-module acquisition runs separately. The visible selector names the
+active resource and language. Verse mode includes earlier-anchored ranges.
+Chapter mode separates quotations by verse. Linked groups and individual
+passages share the preview. Explicit Open reveals the selected verse and
+Close returns to Study. See [Commentaries](commentaries.md).
 
 ## Local notebook storage increment
 

@@ -1,6 +1,6 @@
 # Contextual commentaries
 
-The Study commentary tab browses public Commentary v1 resources online. It reads
+The Study commentary tab uses the installed module when available. Online it reads
 the discovered catalogue, the selected resource's metadata and sparse book/chapter
 coverage, then the covered chapter and, when published, the same book's
 chapter-zero introduction. It requests no verse endpoint, whole book or whole
@@ -43,17 +43,33 @@ Consecutive identical quotations share one displayed text block while retaining
 every ordered source anchor, coverage and citation. Distinct and nonconsecutive
 comments remain separate.
 
-`CommentaryPanel` renders native selectable plain text, including paragraph breaks,
-with resource attribution and citation buttons. It never renders source text as
-HTML. Citation buttons reuse `StudyCitation` and the shared Query preview in the
-selected Bible. Explicit verse coordinates use discovered selected-Bible book
-names; whole-chapter references retain the original source citation. Metadata's
-`getbible-v2` reference resolution and source versification remain visible and
-unchanged. A preview request does not claim automatic versification conversion;
-unavailable coordinates/spellings produce the shared truthful error. Introduction
-references have no invented Scripture preview.
+`CommentaryPanel` shows the selected resource and language above the entries.
+They stay in view when space permits and scroll with the entries at large text
+sizes or in small windows. A word or verse opens in verse mode. **Whole chapter**
+switches scope and resets the list to the top. Each quotation shows its verse
+or range. Expand the licence row for attribution and source versification.
+
+`CommentaryCitations` treats `text` as printed prose and `ref` as the name of
+one destination. For example, TSK repeats the same line on three records for
+Psalms 39:4. The printed line previews all three passages together. Separate
+buttons open Psalms 90:12, Psalms 119:84 and Job 14:13. Matching uses complete
+labels and prefers the longest label at a given position. The selectable
+quotation keeps its original text and line breaks.
+
+Each button uses the published coordinates through `StudyCitation` and the
+selected Bible's shared preview. Duplicate targets appear once per quotation.
+Nonconsecutive verse lists keep their gaps. Whole chapters and v2 books beyond
+66 retain the published reference spelling. A group mixing such references
+with other passages offers individual previews only. Introduction coordinates
+remain unavailable. The reader never infers destinations from prose or
+silently converts versification.
 
 ## Verification
+
+`test/fixtures/tsk_psalm39.json` contains the public-domain entries for
+verses 4 and 5 from [TSK Psalms 39](https://commentaries.getbible.net/v1/tsk/19/39.json).
+The widget test opens the printed group and each of its three destinations,
+changes scope and checks the discontinuous Psalms 90:4–5,9–10 selection.
 
 `test/commentary_test.dart` covers sparse books/chapters; chapter/verse zero; ranges
 anchored earlier; multiple comments; missing references; repeated cross-chapter

@@ -71,15 +71,20 @@ closes another service's shared client.
 Published word ranges are 1-based inclusive; token-array ranges are 0-based
 inclusive. Neither is a character offset. Multiword tokens, punctuation,
 whitespace, combining characters and supplementary Unicode characters retain
-their original positions. Unlocated or incompatible source ranges are preserved
-in the model without being guessed into display coordinates.
+their original positions. A single-word `divineName` can differ in case from
+the printed word and omit surrounding punctuation. For zero word coordinates,
+`ScriptureTextMap.forVerse` requires a matching linked non-variant token with
+zero coordinates and exactly one matching whole word in the verse. The composer,
+note list and dictionary lookup use the same display range. Ambiguous matches
+stay unlocated. Published coordinates are never rewritten.
 
 `ScriptureTextComposer` combines source emphasis, private marking colors and
 temporary emphasis as separate layers. Supported source emphasis includes
 italic/bold, divine-name styling and quotations explicitly attributed to Jesus;
 unknown source attributes remain preserved. The persisted `showSourceStyles`
-reader preference disables only the source visual layer. Native selectable text
-and copied verse content remain unchanged.
+reader preference controls the source visual layer, including the expandable
+source notes. Word lookup, native selection and copied verse content remain
+available with either setting.
 
 Private selected-text records keep their translation, canonical verse identity,
 UTF-16 code-unit offsets with an exclusive end, and saved quote. A range is
@@ -138,10 +143,11 @@ arbitrary source-language citation text is not split or reinterpreted locally.
 Opening or closing a preview leaves the reading position unchanged. Only an
 explicit Open action loads a static chapter and selects the returned verse ID.
 Reader navigation checks preview ownership before committing late data. The
-presented preview dismisses only its own still-current route after successful
-navigation; a delayed operation cannot pop another route or a newer citation.
-Chapter-turn gestures are suppressed while the surface is open, and closing
-restores the underlying focus and scroll.
+preview dismisses its own route first. After successful navigation, the reader
+also dismisses the originating contextual Study route if it is still current
+and the selected passage is still active. Closing the preview without opening
+a verse restores focus to Study. Personal tools retain their own navigation.
+Chapter-turn gestures are suppressed while the surface is open.
 
 Unknown translations and invalid/missing references preserve the service's
 error and never substitute a default passage. An installed Bible resolves supported references through its published discovery

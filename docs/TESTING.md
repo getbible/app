@@ -1,5 +1,34 @@
 # Testing and manual QA
 
+## Psalms 39 and contextual Study (12 December 2026)
+
+Run the focused regression tests with
+
+```bash
+flutter test test/source_annotations_test.dart test/commentary_test.dart test/study_nested_preview_test.dart
+```
+
+For comparison with the [web reader](https://app.getbible.life/KJV/Psalms/39)
+on desktop and phone, repeat the following with the network available and
+after restarting offline with KJV and TSK installed.
+
+1. In KJV Psalms 39:4, tap **LORD**. Check for inline text, no duplicate
+   annotation rows and the Strong's identifier H03068. Dictionary definitions
+   require the relevant dictionary to be installed when offline.
+2. Select **Commentaries** and **Treasury of Scripture Knowledge (en)**.
+   Verify the closed selector displays the name, **Whole chapter** is off
+   and the first quotation belongs to verse 4.
+3. Preview the printed citation line, then each of Psalms 90:12, Psalms
+   119:84 and Job 14:13 separately. Closing returns to Study. Toggle
+   **Whole chapter** and check the separate headings and the verse 5
+   reference to Psalms 90:4–5,9–10. The preview must skip verses 6–8.
+4. Choose **Open in reader** on a result. Check that Study closes and the
+   exact verse is visible. Repeat at large text sizes and in a narrow window.
+
+Local Flutter widget checks cover these rendering and navigation paths with
+fixtures, including narrow RTL text at 200%. Physical-device verification
+and a cold offline restart remain manual acceptance steps.
+
 ## WebKit resource-filter acceptance (13 October 2026)
 
 The browser journey fills the **Find a resource** textbox by its accessible

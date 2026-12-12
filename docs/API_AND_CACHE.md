@@ -94,9 +94,14 @@ capabilities. Its supported filter contract is described in
 ## Online Search and public Study resources
 
 Each service retains its own configured root and native response envelope.
-On-demand public Study reads use the shared bounded HTTP cache and request
-lifetime. Complete installations use separate owned SQLite generations and
-complete published module files; those generations never become cache entries. Invalid typed documents
+The React reader URL is a sharing destination. The Flutter reader makes its
+own API requests and can run independently of that site.
+
+Online Query and public Study reads share a bounded in-memory HTTP cache.
+Reopening a result during a session can reuse a response under its HTTP
+policy. A restart clears that cache. Eligible Bible chapters have their own
+persistent cache described above. For reliable offline Study after restart,
+the app uses validated, complete SQLite installations. Invalid typed documents
 discard their own transport-cache representation so Retry can obtain corrected
 content. HTTP 404, rate limits, unavailable coverage and offline failures remain
 truthful outcomes rather than empty definitions or substituted Scripture.
